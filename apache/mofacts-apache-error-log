@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""Write bounded Apache diagnostics without persisting request-derived text."""
+import datetime
+import os
+import re
+import sys
+
+# Input format is set by other-vhosts-access-log.conf. Module messages and
+# subprocess stderr may include URLs, addresses and untrusted line breaks.
+HEADER = re.compile(rb'^apdiag ([a-z0-9_]{1,64}) ([a-z0-9]{1,16}) ([0-9]{1,12}) (?:[\w./-]*/)?([\w.-]{1,80}\([0-9]{1,8}\)|[\w.-]{1,80}:[0-9]{1,8}|-) \|(AH[0-9]{5}:)?')
+flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
+with os.fdopen(os.open('/var/log/apache2/error.log', flags), 'ab', buffering=0) as sink:
+    for line in sys.stdin.buffer:
+        when = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S%z').encode()
+        match = HEADER.match(line)
+        if match:
+            module, severity, pid, source, code = match.groups()
+            fields = [module, severity, pid, source, (code or b'-').rstrip(b':')]
+        else:
+            fields = [b'unclassified']
+        sink.write(b' '.join([when, *fields]) + b'\n')
