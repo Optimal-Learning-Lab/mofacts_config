@@ -29,6 +29,8 @@ $StageSettingsPath = Join-Path $OperatorRoot "settingsstaging.json"
 $ProdEnvPath = Join-Path $OperatorRoot ".env.production"
 $ProdSettingsPath = Join-Path $OperatorRoot "settings.json"
 $ProdReleaseRecordPath = Join-Path $OperatorRoot "mofacts-production-release.json"
+$QualifiedStagingRecordPath = Join-Path $OperatorRoot "mofacts-qualified-staging-release.json"
+$QualifiedStagingPublicationPath = Join-Path $OperatorRoot "mofacts-qualified-staging-publication.json"
 $ProdMcpEnvPath = Join-Path $OperatorRoot "mofacts-mcp-production.env"
 # Before deployment, add MOFACTS_SECURITY_AUDIT_INGEST_SECRET to
 # .env.production and copy the same value to the protected GitHub environment
@@ -92,6 +94,7 @@ Update-ProductionVideoCatalogKeys
 
 $ProdImageRepository = "ppavlikmemphis/mofacts-mini"
 $ProdApacheTlsSitePath = Join-Path $ConfigRoot "production\apache\000-default-le-ssl.conf"
+$ProdReceiptComposePath = Join-Path $DeployDir "security-audit\receiver-release.compose.yml"
 
 cd $DeployDir
 
@@ -102,6 +105,9 @@ if (!(Test-Path $ProdChangeStreamsComposePath)) { throw "Missing production Chan
 if (!(Test-Path $ProdEnvPath)) { throw "Missing production env file: $ProdEnvPath" }
 if (!(Test-Path $ProdSettingsPath)) { throw "Missing production settings file: $ProdSettingsPath" }
 if (!(Test-Path $ProdApacheTlsSitePath)) { throw "Missing production Apache TLS site: $ProdApacheTlsSitePath" }
+if (!(Test-Path $ProdReceiptComposePath)) { throw "Missing production release-receipt Compose overlay: $ProdReceiptComposePath" }
+if (!(Test-Path $QualifiedStagingRecordPath)) { throw "Missing accepted staging release record: $QualifiedStagingRecordPath" }
+if (!(Test-Path $QualifiedStagingPublicationPath)) { throw "Missing accepted staging publication observation: $QualifiedStagingPublicationPath" }
 if (!(Test-Path .\mongo-init\01-create-mofacts-app-user.js)) { throw "Missing Mongo app-user init script" }
 if (!(Test-Path "$SamlDir\memphis-saml-public-cert.pem")) { throw "Missing Memphis SAML public cert" }
 if (!(Test-Path "$SamlDir\memphis-saml-private-key.pem")) { throw "Missing Memphis SAML private key" }
@@ -109,12 +115,26 @@ $ProdChangeStreamsComposeText = Get-Content -LiteralPath $ProdChangeStreamsCompo
 if ([regex]::Matches($ProdChangeStreamsComposeText, '(?m)^[ \t]*HTTP_FORWARDED_COUNT:[ \t]*''1''[ \t]*$').Count -ne 1) {
   throw "Production Compose overlay must set HTTP_FORWARDED_COUNT to exactly one trusted proxy"
 }
-$ProdReleaseCommit = (git -C $MofactsRoot rev-parse HEAD).Trim()
-$ProdReleaseShortCommit = (git -C $MofactsRoot rev-parse --short=12 HEAD).Trim()
-$ProdWorkingTreeDirty = [bool](git -C $MofactsRoot status --porcelain)
+$QualifiedStagingRecord = Get-Content -LiteralPath $QualifiedStagingRecordPath -Raw | ConvertFrom-Json -AsHashtable
+$QualifiedStagingPublication = Get-Content -LiteralPath $QualifiedStagingPublicationPath -Raw | ConvertFrom-Json -AsHashtable
+$ProdReleaseCommit = [string]$QualifiedStagingRecord['baseCommit']
+$ProdWorkingTreeDirty = [bool]$QualifiedStagingRecord['includedUncommittedLocalChanges']
+$ProdImageDigest = [string]$QualifiedStagingRecord['digest']
+$ProdImageConfigDigest = [string]$QualifiedStagingRecord['imageId']
+$QualifiedStagingImage = [string]$QualifiedStagingRecord['image']
+if ($ProdReleaseCommit -notmatch '^[0-9a-f]{40}$') { throw "Accepted staging record has no exact source revision" }
+if ($ProdWorkingTreeDirty) { throw "Production promotion requires a clean accepted staging release" }
+if ($QualifiedStagingRecord['acceptance'] -ne 'operator-confirmed readiness and participant smoke checks') { throw "Staging release has not completed participant acceptance" }
+if ($QualifiedStagingImage -notmatch '^ppavlikmemphis/mofacts-staging2:[A-Za-z0-9_.-]+$') { throw "Accepted image is not from the isolated staging2 repository" }
+if ($ProdImageDigest -notmatch '^sha256:[0-9a-f]{64}$' -or $ProdImageConfigDigest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Accepted staging image identities are invalid" }
+if ($QualifiedStagingPublication['kind'] -ne 'index' -or $QualifiedStagingPublication['digest'] -ne $ProdImageDigest -or $QualifiedStagingPublication['configDigest'] -ne $ProdImageConfigDigest -or $QualifiedStagingPublication['platform'] -ne 'linux/amd64' -or [string]$QualifiedStagingPublication['platformManifestDigest'] -notmatch '^sha256:[0-9a-f]{64}$') {
+  throw "Accepted staging publication does not match the release record"
+}
+$ProdPlatformManifestDigest = [string]$QualifiedStagingPublication['platformManifestDigest']
+$QualifiedStagingImageRepository = $QualifiedStagingImage.Substring(0, $QualifiedStagingImage.LastIndexOf(':'))
+$ProdReleaseShortCommit = $ProdReleaseCommit.Substring(0, 12)
+$ProdImageTag = "prod-$ProdReleaseShortCommit"
 $ProdBuildStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmssZ')
-$ProdImageTag = if ($ProdWorkingTreeDirty) { "prod-local-$ProdBuildStamp-$ProdReleaseShortCommit" } else { "prod-$ProdReleaseShortCommit" }
-if ($ProdReleaseCommit -notmatch '^[0-9a-f]{40}$') { throw "Could not identify the exact local MoFaCTS release commit" }
 $env:IMAGE_TAG = $ProdImageTag
 $env:MOFACTS_SOURCE_REVISION = $ProdReleaseCommit
 
@@ -161,32 +181,43 @@ $ExpectedProductionCsp = $ProdCspHeaderMatches[0].Groups[1].Value
 # installed path /etc/mofacts/mongodb-keyfile, choose the immutable replica-set
 # name/member, and update MONGO_URL to the same set identity and authSource.
 
-# Validate the exact production definition, then build and push that app image.
-docker compose --env-file $ProdEnvPath -f .\docker-compose.yml -f $ProdChangeStreamsComposePath config --quiet
-docker compose --env-file $ProdEnvPath -f .\docker-compose.yml build --no-cache mofacts
-docker compose --env-file $ProdEnvPath -f .\docker-compose.yml push mofacts
+# Validate the production definition, then promote the already qualified
+# staging2 registry graph. Never rebuild production: staging2 acceptance and
+# production must cover the same immutable bytes.
+docker compose --env-file $ProdEnvPath -f .\docker-compose.yml -f $ProdChangeStreamsComposePath -f $ProdReceiptComposePath config --quiet
+$QualifiedSourceManifest = docker buildx imagetools inspect "$QualifiedStagingImageRepository@$ProdImageDigest" --format '{{json .Manifest}}' | ConvertFrom-Json
+if ($QualifiedSourceManifest.digest -ne $ProdImageDigest) { throw "Accepted staging2 registry root is unavailable" }
+docker buildx imagetools create --tag "$($ProdImageRepository):$ProdImageTag" "$QualifiedStagingImageRepository@$ProdImageDigest"
 $PublishedImageManifest = docker buildx imagetools inspect "$($ProdImageRepository):$ProdImageTag" --format '{{json .Manifest}}' | ConvertFrom-Json
-$ProdImageDigest = $PublishedImageManifest.digest
-if ([string]::IsNullOrWhiteSpace($ProdImageDigest) -or $ProdImageDigest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Registry did not return an immutable production image digest" }
+if ($PublishedImageManifest.digest -ne $ProdImageDigest) { throw "Production promotion changed the qualified registry root" }
 
-# Only after the push succeeds, keep the authoritative production environment
-# pointed at the published image. This changes IMAGE_TAG and preserves all
+# Only after promotion succeeds, keep the authoritative production environment
+# pointed at the promoted image. This changes IMAGE_TAG and preserves all
 # secret values in the Desktop file.
 $ProdEnvText = Get-Content -LiteralPath $ProdEnvPath -Raw
 if ($ProdEnvText -notmatch '(?m)^IMAGE_TAG=') { throw "Production env file has no IMAGE_TAG entry" }
 $ProdEnvText = [regex]::Replace($ProdEnvText, '(?m)^IMAGE_TAG=.*$', "IMAGE_TAG=$ProdImageTag")
 Set-Content -LiteralPath $ProdEnvPath -Value $ProdEnvText -NoNewline
-Write-Host "Published release commit: $ProdReleaseCommit"
-Write-Host "Included uncommitted local changes: $ProdWorkingTreeDirty"
-Write-Host "Published image: $($ProdImageRepository):$ProdImageTag"
-Write-Host "Published digest: $ProdImageDigest"
+Write-Host "Promoted accepted release commit: $ProdReleaseCommit"
+Write-Host "Promoted image: $($ProdImageRepository):$ProdImageTag"
+Write-Host "Unchanged registry root: $ProdImageDigest"
+Write-Host "Linux/amd64 manifest: $ProdPlatformManifestDigest"
+Write-Host "Configuration: $ProdImageConfigDigest"
 
 # Create the runtime filesystem required by the compose mounts.
 ssh -i $ProdKey $ProdHost "command -v docker >/dev/null && docker compose version >/dev/null && sudo mkdir -p /var/www/mofacts/mongo-init /var/www/mofacts/mongodb /etc/mofacts /backups/mofacts /mofactsAssets_override /dynamic-assets && sudo chown -R ubuntu:ubuntu /var/www/mofacts /backups/mofacts"
 
+# Preserve a root-private, exact recovery unit before replacing any production
+# runtime input. It includes the current environment/Compose definitions,
+# release receipt and container/image observations; it never leaves the host.
+$ProdRollbackName = "rollback-$ProdReleaseShortCommit-$ProdBuildStamp"
+$ProdRollbackDirectory = "/etc/mofacts/$ProdRollbackName"
+ssh -i $ProdKey $ProdHost "set -eu; sudo install -d -o root -g root -m 700 '$ProdRollbackDirectory'; for f in /var/www/mofacts/.env /var/www/mofacts/docker-compose.yaml /var/www/mofacts/docker-compose.change-streams.yaml /var/www/mofacts/docker-compose.security-audit-receipt.yaml /etc/mofacts/release/release-receipt.json; do if sudo test -f \"`$f\"; then sudo cp -a \"`$f\" '$ProdRollbackDirectory/'; fi; done; sudo docker inspect mofacts > /tmp/mofacts-app-inspect.json; sudo install -o root -g root -m 600 /tmp/mofacts-app-inspect.json '$ProdRollbackDirectory/app-inspect.json'; rm -f /tmp/mofacts-app-inspect.json; sudo sh -c 'docker ps -a --format \"{{.Names}} {{.ID}} {{.Image}} {{.Status}}\" > \"$ProdRollbackDirectory/container-inventory.txt\"'; sudo chmod 600 '$ProdRollbackDirectory/container-inventory.txt'"
+
 # Copy app runtime inputs.
 scp -i $ProdKey .\docker-compose.yml "${ProdHost}:/var/www/mofacts/docker-compose.yaml"
 scp -i $ProdKey $ProdChangeStreamsComposePath "${ProdHost}:/var/www/mofacts/docker-compose.change-streams.yaml"
+scp -i $ProdKey $ProdReceiptComposePath "${ProdHost}:/var/www/mofacts/docker-compose.security-audit-receipt.yaml"
 scp -i $ProdKey $ProdEnvPath "${ProdHost}:/var/www/mofacts/.env"
 scp -i $ProdKey $ProdSettingsPath "${ProdHost}:/var/www/mofacts/settings.json"
 scp -i $ProdKey $ProdApacheTlsSitePath "${ProdHost}:/tmp/000-default-le-ssl.conf"
@@ -195,7 +226,7 @@ scp -i $ProdKey .\mongodb\* "${ProdHost}:/var/www/mofacts/mongodb/"
 scp -i $ProdKey .\backup-self-hosted.sh "${ProdHost}:/var/www/mofacts/backup-self-hosted.sh"
 scp -i $ProdKey .\restore-self-hosted.sh "${ProdHost}:/var/www/mofacts/restore-self-hosted.sh"
 scp -i $ProdKey $ProdReplicaKey "${ProdHost}:/tmp/production-mongodb-keyfile"
-ssh -i $ProdKey $ProdHost "sudo install -o root -g root -m 600 /tmp/production-mongodb-keyfile /etc/mofacts/mongodb-keyfile && rm -f /tmp/production-mongodb-keyfile && chmod 600 /var/www/mofacts/settings.json && chmod 755 /var/www/mofacts/mongodb/*.sh /var/www/mofacts/backup-self-hosted.sh /var/www/mofacts/restore-self-hosted.sh"
+ssh -i $ProdKey $ProdHost "sudo install -o root -g root -m 600 /tmp/production-mongodb-keyfile /etc/mofacts/mongodb-keyfile && rm -f /tmp/production-mongodb-keyfile && sudo install -d -o root -g root -m 700 /etc/mofacts/release && chmod 600 /var/www/mofacts/settings.json && chmod 755 /var/www/mofacts/mongodb/*.sh /var/www/mofacts/backup-self-hosted.sh /var/www/mofacts/restore-self-hosted.sh"
 
 # Install Memphis SAML cert/key.
 scp -i $ProdKey "$SamlDir\memphis-saml-public-cert.pem" "${ProdHost}:/tmp/memphis-saml-public-cert.pem"
@@ -203,12 +234,12 @@ scp -i $ProdKey "$SamlDir\memphis-saml-private-key.pem" "${ProdHost}:/tmp/memphi
 ssh -i $ProdKey $ProdHost "sudo mv /tmp/memphis-saml-public-cert.pem /mofactsAssets_override/memphis-saml-public-cert.pem && sudo mv /tmp/memphis-saml-private-key.pem /mofactsAssets_override/memphis-saml-private-key.pem && sudo chown root:root /mofactsAssets_override/memphis-saml-*.pem && sudo chmod 644 /mofactsAssets_override/memphis-saml-public-cert.pem && sudo chmod 600 /mofactsAssets_override/memphis-saml-private-key.pem"
 
 # Preflight the complete production configuration without starting or replacing services.
-ssh -i $ProdKey $ProdHost "test -f /var/www/mofacts/docker-compose.yaml && test -f /var/www/mofacts/docker-compose.change-streams.yaml && test -f /var/www/mofacts/.env && test -f /var/www/mofacts/settings.json && test -f /tmp/000-default-le-ssl.conf && test -f /var/www/mofacts/mongo-init/01-create-mofacts-app-user.js && test -f /var/www/mofacts/mongodb/entrypoint.sh && test -f /var/www/mofacts/mongodb/init-replica-set.sh && sudo test -s /etc/mofacts/mongodb-keyfile && test -x /var/www/mofacts/backup-self-hosted.sh && test -x /var/www/mofacts/restore-self-hosted.sh && test -f /mofactsAssets_override/memphis-saml-public-cert.pem && test -f /mofactsAssets_override/memphis-saml-private-key.pem && test -d /dynamic-assets && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml config --quiet"
+ssh -i $ProdKey $ProdHost "test -f /var/www/mofacts/docker-compose.yaml && test -f /var/www/mofacts/docker-compose.change-streams.yaml && test -f /var/www/mofacts/docker-compose.security-audit-receipt.yaml && test -f /var/www/mofacts/.env && test -f /var/www/mofacts/settings.json && test -f /tmp/000-default-le-ssl.conf && test -f /var/www/mofacts/mongo-init/01-create-mofacts-app-user.js && test -f /var/www/mofacts/mongodb/entrypoint.sh && test -f /var/www/mofacts/mongodb/init-replica-set.sh && sudo test -s /etc/mofacts/mongodb-keyfile && sudo test -d /etc/mofacts/release && test -x /var/www/mofacts/backup-self-hosted.sh && test -x /var/www/mofacts/restore-self-hosted.sh && test -f /mofactsAssets_override/memphis-saml-public-cert.pem && test -f /mofactsAssets_override/memphis-saml-private-key.pem && test -d /dynamic-assets && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml config --quiet"
 
 # Pull the immutable published digest, then give those exact bytes the Compose
 # release tag. Prevent Compose from resolving a mutable registry tag again.
 # Keep the existing production replica set and Change Streams overlay.
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker pull '$($ProdImageRepository)@$ProdImageDigest' && sudo docker tag '$($ProdImageRepository)@$ProdImageDigest' '$($ProdImageRepository):$ProdImageTag' && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml up -d --no-build --pull never --wait mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml ps"
+ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker pull '$($ProdImageRepository)@$ProdImageDigest' && sudo docker tag '$($ProdImageRepository)@$ProdImageDigest' '$($ProdImageRepository):$ProdImageTag' && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml up -d --no-deps --no-build --pull never --wait mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
 $PublishedProductionImageId = (ssh -i $ProdKey $ProdHost "sudo docker image inspect '$($ProdImageRepository)@$ProdImageDigest' --format '{{.Id}}'").Trim()
 $RunningProductionImageId = (ssh -i $ProdKey $ProdHost "sudo docker inspect mofacts --format '{{.Image}}'").Trim()
 if ($PublishedProductionImageId -notmatch '^sha256:[0-9a-f]{64}$' -or $RunningProductionImageId -ne $PublishedProductionImageId) {
@@ -275,6 +306,11 @@ if (
     -CandidatePath $ProductionCandidatePath -SshHost $ProdHost -SshKey $ProdKey `
     -KnownHosts $ProductionKnownHostsPath -EvidenceDirectory $ProductionEvidenceDirectory `
     -ParticipantChecksPassed:$ProductionParticipantChecksPassed
+  $ProductionReceiptPath = Join-Path $ProductionEvidenceDirectory 'release-receipt.json'
+  if (!(Test-Path -LiteralPath $ProductionReceiptPath -PathType Leaf)) { throw 'Verified recorder did not produce the V2 release receipt' }
+  scp -i $ProdKey $ProductionReceiptPath "${ProdHost}:/tmp/mofacts-release-receipt.json"
+  ssh -i $ProdKey $ProdHost "set -eu; sudo /usr/local/libexec/mofacts-security-audit/release-receipt.sh install-v2 < /tmp/mofacts-release-receipt.json; rm -f /tmp/mofacts-release-receipt.json; sudo /usr/local/libexec/mofacts-security-audit/release-receipt.sh read-v2"
+  if ($LASTEXITCODE -ne 0) { throw 'Production release receipt installation or readback failed; use the saved rollback unit' }
 }
 
 # Production Change Streams are owned by the private production overlay and
@@ -300,7 +336,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 Update-ProductionVideoCatalogKeys
 scp -i $ProdKey $ProdSettingsPath "${ProdHost}:/var/www/mofacts/settings.json"
 if ($LASTEXITCODE -ne 0) { throw "Production video-catalog settings upload failed; app was not restarted" }
-ssh -i $ProdKey $ProdHost "chmod 600 /var/www/mofacts/settings.json && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml restart --no-deps mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml ps"
+ssh -i $ProdKey $ProdHost "chmod 600 /var/www/mofacts/settings.json && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml restart --no-deps mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
 if ($LASTEXITCODE -ne 0) { throw "Production settings reload failed; inspect the application status" }
 }
 
@@ -409,7 +445,7 @@ ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker comp
 
 # App checks.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-staging && sudo docker compose -p mofacts-staging --env-file .env -f docker-compose.yaml -f docker-compose.staging.yaml ps"
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml ps"
+ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
 
 # MCP checks.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-staging -f docker-compose.yml -f docker-compose.staging-server.yml ps"
