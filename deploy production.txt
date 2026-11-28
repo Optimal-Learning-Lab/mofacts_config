@@ -29,6 +29,9 @@ $StageSettingsPath = Join-Path $OperatorRoot "settingsstaging.json"
 $ProdEnvPath = Join-Path $OperatorRoot ".env.production"
 $ProdSettingsPath = Join-Path $OperatorRoot "settings.json"
 $ProdReleaseRecordPath = Join-Path $OperatorRoot "mofacts-production-release.json"
+# Staging2 qualification copies its exact accepted-candidate.json and
+# published-image.json bytes to these standard paths. Do not reconstruct or
+# hand-edit either input before production promotion.
 $QualifiedStagingRecordPath = Join-Path $OperatorRoot "mofacts-qualified-staging-release.json"
 $QualifiedStagingPublicationPath = Join-Path $OperatorRoot "mofacts-qualified-staging-publication.json"
 $ProdMcpEnvPath = Join-Path $OperatorRoot "mofacts-mcp-production.env"
