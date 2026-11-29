@@ -47,7 +47,7 @@ mofacts_config/
     A&P_Openstax_Chapter_1_Terms_stims.json
     A_P_Openstax_Chapter_1_Terms_source_terms.csv
 
-  wiki world maps/
+  Wiki World Maps/
     Wiki World Maps_TDF.json
     Wiki_World_Maps_top200_2025.json
     Wiki World Maps URL Map.csv
@@ -58,6 +58,8 @@ mofacts_config/
   audit_reports/
     commons_top200_locator_audit.ps1
 ```
+
+Wiki World Maps has one source folder, `Wiki World Maps/`, and one upload archive, `Wiki World Maps.zip`, at the repository root. The archive includes the TDF, stimulus JSON, attribution CSV, and all 200 WebP images. Its sequence is Instructions → Practice, with no gaze calibration or tracking. It also serves the student public demo: preserve `tdfId: tdf_8daa48f83323621b0009534f` and `experimentTarget: public-demo-student-maps`. Public-demo content requires an administrator upload. Use the normal identity-preserving update workflow, not Import as copy. On another installation, use that installation's downloaded identity for updates. Do not overwrite an older gaze-enabled lesson under its different ID or remove saved unit positions as part of package consolidation; that requires a separately planned data migration.
 
 Put generated lesson files in the lesson folder. Put reusable generators in `scripts/`. Put one-off audits or lookup reports in `audit_reports/` when they may be useful again.
 
