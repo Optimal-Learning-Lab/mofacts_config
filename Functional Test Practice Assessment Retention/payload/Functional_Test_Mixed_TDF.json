@@ -1,0 +1,99 @@
+{
+  "tutor": {
+    "setspec": {
+      "lessonname": "Functional Test - Practice Assessment Retention",
+      "stimulusfile": "Functional_Test_Mixed_stims.json",
+      "userselect": false,
+      "tags": [
+        "functional-test",
+        "synthetic"
+      ]
+    },
+    "deliverySettings": {
+      "purestudy": 0,
+      "drill": 60000,
+      "skipstudy": "true",
+      "reviewstudy": 10000,
+      "correctprompt": 10000,
+      "fontsize": 28
+    },
+    "unit": [
+      {
+        "unitname": "Test instructions",
+        "unitinstructions": "<h2>Functional test: practice, assessment and retention</h2><p>This synthetic lesson uses three arithmetic facts: 2 + 2 = 4; 3 + 3 = 6; 4 + 4 = 8. Type numbers. The short practice uses adaptive item selection. Some assessments show feedback and some intentionally do not. A one-minute wait precedes the final assessment.</p>"
+      },
+      {
+        "unitname": "Optimized practice",
+        "learningsession": {
+          "clusterlist": "0-2",
+          "unitMode": "distance",
+          "maxTrials": 4,
+          "calculateProbability": "p.y = -0.77 + .665 * pFunc.logitdec( p.overallOutcomeHistory.slice( Math.max(p.overallOutcomeHistory.length-60, 0),  p.overallOutcomeHistory.length),  .966)+ .51* (p.stimSuccessCount) + 11.1 * pFunc.recency(p.stimSecsSinceLastShown, .443) ; p.probability = 1.0 / (1.0 + Math.exp(-p.y)); return p"
+        },
+        "deliverySettings": {
+          "optimalThreshold": 0.8,
+          "practiceseconds": 0
+        }
+      },
+      {
+        "unitname": "Scheduled assessment with feedback",
+        "assessmentsession": {
+          "conditiontemplatesbygroup": {
+            "groupnames": "A",
+            "clustersrepeated": "1",
+            "templatesrepeated": "2",
+            "group": "0,f,d,0 0,f,d,0"
+          },
+          "initialpositions": "A_1 A_2",
+          "randomizegroups": false,
+          "clusterlist": "0-1",
+          "assignrandomclusters": false,
+          "permutefinalresult": "0-0"
+        }
+      },
+      {
+        "unitname": "Assessment without feedback",
+        "assessmentsession": {
+          "conditiontemplatesbygroup": {
+            "groupnames": "A",
+            "clustersrepeated": "1",
+            "templatesrepeated": "2",
+            "group": "0,f,t,0 0,f,t,0"
+          },
+          "initialpositions": "A_1 A_2",
+          "randomizegroups": false,
+          "clusterlist": "0-1",
+          "assignrandomclusters": false,
+          "permutefinalresult": "0-0"
+        }
+      },
+      {
+        "unitname": "One-minute retention interval",
+        "unitinstructions": "<h2>One-minute retention interval</h2><p>Wait until this saved interval expires before continuing to the final assessment.</p>",
+        "deliverySettings": {
+          "lockoutminutes": 1
+        }
+      },
+      {
+        "unitname": "Post-interval assessment with feedback",
+        "assessmentsession": {
+          "conditiontemplatesbygroup": {
+            "groupnames": "A",
+            "clustersrepeated": "1",
+            "templatesrepeated": "2",
+            "group": "0,f,d,0 0,f,d,0"
+          },
+          "initialpositions": "A_1 A_2",
+          "randomizegroups": false,
+          "clusterlist": "0-1",
+          "assignrandomclusters": false,
+          "permutefinalresult": "0-0"
+        }
+      },
+      {
+        "unitname": "Finished",
+        "unitinstructions": "<h2>Completed</h2><p>Return to Practice and My Learning to review progress, then download the history before deleting this disposable lesson.</p>"
+      }
+    ]
+  }
+}

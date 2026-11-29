@@ -1,0 +1,42 @@
+{
+  "setspec": {
+    "clusters": [
+      {
+        "clusterKC": "functional-test.video.opening-card",
+        "stims": [
+          {
+            "display": {
+              "text": "Which concept number appeared on the opening video card? Type the number."
+            },
+            "response": {
+              "correctResponse": "1",
+              "incorrectResponses": [
+                "2",
+                "3",
+                "4"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "clusterKC": "functional-test.video.second-card",
+        "stims": [
+          {
+            "display": {
+              "text": "Which concept number appeared on the second video card? Type the number."
+            },
+            "response": {
+              "correctResponse": "2",
+              "incorrectResponses": [
+                "1",
+                "3",
+                "4"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

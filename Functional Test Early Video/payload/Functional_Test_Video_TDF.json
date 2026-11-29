@@ -1,0 +1,51 @@
+{
+  "tutor": {
+    "setspec": {
+      "lessonname": "Functional Test - Early Video Questions",
+      "stimulusfile": "Functional_Test_Video_stims.json",
+      "userselect": false,
+      "tags": [
+        "functional-test",
+        "synthetic",
+        "video"
+      ]
+    },
+    "deliverySettings": {
+      "purestudy": 0,
+      "drill": 60000,
+      "skipstudy": "true",
+      "reviewstudy": 10000,
+      "correctprompt": 10000,
+      "fontsize": 28
+    },
+    "unit": [
+      {
+        "unitname": "Video test instructions",
+        "unitinstructions": "<h2>Video checkpoint test</h2><p>Play the short test video. It displays numbered concept cards. Playback pauses for questions at 5 and 10 seconds. Type the requested number and observe feedback before playback continues.</p>"
+      },
+      {
+        "unitname": "Early video checkpoints",
+        "videosession": {
+          "videosource": "functional-test-video.mp4",
+          "questions": [
+            0,
+            1
+          ],
+          "questiontimes": [
+            5,
+            10
+          ],
+          "checkpointBehavior": "pause",
+          "preventPause": false,
+          "preventRewind": false,
+          "preventScrubbing": true,
+          "rewindOnIncorrect": false
+        }
+      },
+      {
+        "unitname": "Finished",
+        "unitinstructions": "<h2>Completed</h2><p>Check Practice and My Learning and download history before deleting this disposable lesson.</p>"
+      }
+    ]
+  }
+}
