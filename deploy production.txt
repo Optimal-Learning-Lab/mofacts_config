@@ -215,7 +215,24 @@ ssh -i $ProdKey $ProdHost "command -v docker >/dev/null && docker compose versio
 # release receipt and container/image observations; it never leaves the host.
 $ProdRollbackName = "rollback-$ProdReleaseShortCommit-$ProdBuildStamp"
 $ProdRollbackDirectory = "/etc/mofacts/$ProdRollbackName"
-ssh -i $ProdKey $ProdHost "set -eu; sudo install -d -o root -g root -m 700 '$ProdRollbackDirectory'; for f in /var/www/mofacts/.env /var/www/mofacts/docker-compose.yaml /var/www/mofacts/docker-compose.change-streams.yaml /var/www/mofacts/docker-compose.security-audit-receipt.yaml /etc/mofacts/release/release-receipt.json; do if sudo test -f \"`$f\"; then sudo cp -a \"`$f\" '$ProdRollbackDirectory/'; fi; done; sudo docker inspect mofacts > /tmp/mofacts-app-inspect.json; sudo install -o root -g root -m 600 /tmp/mofacts-app-inspect.json '$ProdRollbackDirectory/app-inspect.json'; rm -f /tmp/mofacts-app-inspect.json; sudo sh -c 'docker ps -a --format \"{{.Names}} {{.ID}} {{.Image}} {{.Status}}\" > \"$ProdRollbackDirectory/container-inventory.txt\"'; sudo chmod 600 '$ProdRollbackDirectory/container-inventory.txt'"
+$ProdRollbackCaptureCommand = @"
+set -eu
+sudo install -d -o root -g root -m 700 '$ProdRollbackDirectory'
+for f in /var/www/mofacts/.env /var/www/mofacts/docker-compose.yaml /var/www/mofacts/docker-compose.change-streams.yaml /var/www/mofacts/docker-compose.security-audit-receipt.yaml /etc/mofacts/release/release-receipt.json; do
+  if sudo test -f "`$f"; then sudo cp -a "`$f" '$ProdRollbackDirectory/'; fi
+done
+sudo docker inspect mofacts > /tmp/mofacts-app-inspect.json
+sudo install -o root -g root -m 600 /tmp/mofacts-app-inspect.json '$ProdRollbackDirectory/app-inspect.json'
+rm -f /tmp/mofacts-app-inspect.json
+sudo sh -c 'docker ps -a --format "{{.Names}} {{.ID}} {{.Image}} {{.Status}}" > "$ProdRollbackDirectory/container-inventory.txt"'
+sudo chmod 600 '$ProdRollbackDirectory/container-inventory.txt'
+"@
+# Pass the nested remote shell program as one native argument. Inline quoting is
+# not stable across supported PowerShell native-argument modes. Normalize the
+# Windows here-string before the Linux shell sees it.
+$ProdRollbackCaptureCommand = $ProdRollbackCaptureCommand.Replace("`r`n", "`n")
+ssh -i $ProdKey $ProdHost $ProdRollbackCaptureCommand
+Remove-Variable ProdRollbackCaptureCommand
 
 # Copy app runtime inputs.
 scp -i $ProdKey .\docker-compose.yml "${ProdHost}:/var/www/mofacts/docker-compose.yaml"
