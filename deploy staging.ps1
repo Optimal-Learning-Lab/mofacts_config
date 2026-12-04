@@ -1,6 +1,7 @@
 #Requires -Version 7.4
 [CmdletBinding()]
-param([switch]$DeferAcceptance, [switch]$AcceptExisting, [switch]$DeployPublished)
+param([switch]$DeferAcceptance, [switch]$AcceptExisting, [switch]$DeployPublished,
+    [hashtable]$VerifyPromotionCandidate)
 
 # Deliberately no host, URL, project or production-path parameters. This is the
 # staging operator entry point; production retains its separate existing owner.
@@ -29,7 +30,7 @@ $AcceptedPath = Join-Path $OperatorRoot 'mofacts-staging-release.json'
 $OverlayPath = Join-Path $ConfigRoot 'staging\docker-compose.staging.yml'
 $ApachePath = Join-Path $ConfigRoot 'staging\apache\000-default-le-ssl.conf'
 $ImageRepository = 'ppavlikmemphis/mofacts-mini'
-$SshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-i', $StageKey)
+$SshOptions = @('-F', 'none', '-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-i', $StageKey)
 
 function Invoke-StagingSsh([string]$Command) {
     # Every operation verifies this exact machine before any mutation.
@@ -61,6 +62,26 @@ function Assert-StagingRelease($Record) {
     $head = Invoke-WebRequest "$StageUrl/admin/tests" -Method Head
     if (!$expectedCsp -or [string]$head.Headers['Content-Security-Policy'] -ne $expectedCsp) { throw 'Staging CSP differs from its tracked Apache configuration' }
     return $runningId
+}
+
+if ($PSBoundParameters.ContainsKey('VerifyPromotionCandidate')) {
+    if ($DeferAcceptance -or $AcceptExisting -or $DeployPublished) { throw 'Promotion identity verification is read-only' }
+    $revision = $VerifyPromotionCandidate.baseCommit
+    $digest = $VerifyPromotionCandidate.digest
+    $config = $VerifyPromotionCandidate.imageId
+    if ($revision -cnotmatch '^[0-9a-f]{40}$' -or $digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
+        $config -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Invalid promotion candidate identity' }
+    $container = (Invoke-StagingSsh "docker inspect mofacts-staging --format '{{.Id}} {{.Image}} {{.State.Health.Status}}'").Trim().Split(' ')
+    if ($container.Count -ne 3 -or $container[0] -cnotmatch '^[0-9a-f]{64}$' -or $container[1] -cne $config -or $container[2] -ne 'healthy') {
+        throw "Promotion blocked: regular staging reports $($container -join ' '); expected healthy image $config for $revision"
+    }
+    $repoDigests = @(Invoke-StagingSsh "docker image inspect '$config' --format '{{json .RepoDigests}}'" | ConvertFrom-Json)
+    if ("${ImageRepository}@$digest" -cnotin $repoDigests) { throw "Regular staging image lacks approved registry digest $digest" }
+    $proof = Invoke-StagingSsh "docker exec '$($container[0])' cat /opt/mofacts-source-observation.json" | ConvertFrom-Json
+    if ($proof.state -ne 'source-matched-unqualified' -or $proof.identity.baseCommit -cne $revision -or
+        $proof.identity.includedUncommittedLocalChanges -ne $false) { throw "Regular staging embedded source differs from $revision" }
+    if ((Invoke-StagingSsh "docker inspect mofacts-staging --format '{{.Id}}'").Trim() -cne $container[0]) { throw 'Regular staging changed during verification' }
+    return
 }
 
 foreach ($file in @($StageKey, $StageEnvPath, $StageSettingsPath, $StageReplicaKey, $OverlayPath, $ApachePath)) {
