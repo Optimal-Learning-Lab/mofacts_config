@@ -30,5 +30,10 @@
 - If a file is necessary to complete the task correctly, work in it even if it was not part of the initially expected file set.
 - Do not comment on unrelated local diffs, pre-existing modified files, or surprising worktree state unless they materially conflict with the task or create real risk.
 
+## Deployment Server Roles
+- Staging2 is the agent testing and qualification server. Production promotion goes directly from qualified staging2 to production.
+- Regular staging is the user preview server. Update it or run agent tests there only when explicitly requested; a production request does not authorize either.
+- Follow the current MoFaCTS root agent guide. Earlier two-staging-server release sequences were superseded by the user on 2026-12-04.
+
 ## Commit And Push Procedure
 - Config content does not contain live API keys. Use the normal Git commit and push workflow.
