@@ -31,7 +31,6 @@ $ProdSettingsPath = Join-Path $OperatorRoot "settings.json"
 $ProdReleaseRecordPath = Join-Path $OperatorRoot "mofacts-production-release.json"
 $Staging2OperatorRoot = Join-Path $OperatorRoot "MoFaCTS-Lightsail-Test"
 $QualifiedStagingRecordPath = Join-Path $Staging2OperatorRoot "mofacts-staging2-release.json"
-$ProdMcpEnvPath = Join-Path $OperatorRoot "mofacts-mcp-production.env"
 # Before deployment, add MOFACTS_SECURITY_AUDIT_INGEST_SECRET to
 # .env.production and copy the same value to the protected GitHub environment
 # as AUDIT_REPORT_INGEST_SECRET. Never paste the value into this file.
@@ -157,6 +156,22 @@ if ($Stage2Receipt.result -cne 'MATCH' -or $Stage2Receipt.receipt.baseCommit -cn
 $QualificationVerifier = Join-Path $MofactsRoot 'mofacts/scripts/security-audit/qualification/verifyProductionCandidate.mjs'
 & node $QualificationVerifier $ProdReleaseCommit "$QualifiedStagingImageRepository@$ProdPlatformManifestDigest" (Join-Path $CandidateEvidence 'receiver-readback.json') (Join-Path $CandidateEvidence 'receiver-readback-receipt.json') (Join-Path $CandidateEvidence 'trivy-published.json')
 if ($LASTEXITCODE -ne 0) { throw 'Staging2 full security qualification failed before production promotion' }
+# Application qualification is only one part of complete production security.
+# Prepare the per-target service manifests and scans using the public procedure.
+# Metadata acquisition does not read environment values, settings or learner data.
+$ServiceObserver = Join-Path $DeployDir 'security-audit/observe-service-images.sh'
+$ServiceVerifier = Join-Path $DeployDir 'security-audit/verify-service-images.mjs'
+$ServiceObserverText = Get-Content -LiteralPath $ServiceObserver -Raw
+$Staging2ServicesPath = Join-Path $CandidateEvidence 'observed-services.staging2.json'
+$RegularStagingServicesPath = Join-Path $CandidateEvidence 'observed-services.staging.json'
+$ServiceObserverText | ssh -F none -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$Staging2OperatorRoot/known_hosts" -o HostKeyAlias=3.130.112.168 -i "$Staging2OperatorRoot/mofacts-test-rsa.pem" ubuntu@100.84.101.60 'tr -d ''\r'' | sudo bash -s -- --project staging2' | Set-Content -LiteralPath $Staging2ServicesPath -Encoding utf8NoBOM
+if ($LASTEXITCODE -ne 0) { throw 'Staging2 service inventory acquisition failed' }
+& $ProductionNodeExecutable $ServiceVerifier (Join-Path $CandidateEvidence 'release-services.staging2.json') $Staging2ServicesPath $CandidateEvidence
+if ($LASTEXITCODE -ne 0) { throw 'Staging2 complete-service image verification failed' }
+$ServiceObserverText | ssh -F none -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i $StageKey $StageHost 'tr -d ''\r'' | sudo bash -s -- --project mofacts-staging' | Set-Content -LiteralPath $RegularStagingServicesPath -Encoding utf8NoBOM
+if ($LASTEXITCODE -ne 0) { throw 'Regular staging service inventory acquisition failed' }
+& $ProductionNodeExecutable $ServiceVerifier (Join-Path $CandidateEvidence 'release-services.staging.json') $RegularStagingServicesPath $CandidateEvidence
+if ($LASTEXITCODE -ne 0) { throw 'Regular staging complete-service image verification failed' }
 $ProdReleaseShortCommit = $ProdReleaseCommit.Substring(0, 12)
 $ProdImageTag = "prod-$ProdReleaseShortCommit"
 $ProdBuildStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmssZ')
@@ -336,6 +351,12 @@ if (
   New-Item -ItemType Directory -Path $ProductionEvidenceRoot -Force | Out-Null
   $ProductionEvidenceDirectory = Join-Path $ProductionEvidenceRoot ("$ProdImageTag-" + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $ProductionEvidenceDirectory | Out-Null
+  # Keep complete live service acceptance beside the protected app receipt.
+  $ProductionServicesPath = Join-Path $ProductionEvidenceDirectory 'observed-services.production.json'
+  $ServiceObserverText | ssh -F none -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i $ProdKey $ProdHost 'tr -d ''\r'' | sudo bash -s' | Set-Content -LiteralPath $ProductionServicesPath -Encoding utf8NoBOM
+  if ($LASTEXITCODE -ne 0) { throw 'Production service inventory acquisition failed; release remains incomplete' }
+  & $ProductionNodeExecutable $ServiceVerifier (Join-Path $CandidateEvidence 'release-services.production.json') $ProductionServicesPath $CandidateEvidence | Set-Content -LiteralPath (Join-Path $ProductionEvidenceDirectory 'service-verification.json') -Encoding utf8NoBOM
+  if ($LASTEXITCODE -ne 0) { throw 'Production complete-service image verification failed; use the saved rollback unit' }
   $ProductionCandidatePath = Join-Path $ProductionEvidenceDirectory 'accepted-candidate.json'
   [ordered]@{
     deployedAtUtc = [DateTime]::UtcNow.ToString('o')
@@ -384,43 +405,9 @@ if ($LASTEXITCODE -ne 0) { throw "Production settings reload failed; inspect the
 }
 
 # ---------------------------------------------------------------------------
-# Production MCP sidecar deploy
-# ---------------------------------------------------------------------------
+# Production MCP services were retired by the operator on 2026-12-04.
+# Recovery configuration is archived privately on the production host.
 
-cd $SidecarDir
-
-if (!(Test-Path $ProdKey)) { throw "Missing production SSH key: $ProdKey" }
-if (!(Test-Path $ProdMcpEnvPath)) { throw "Missing production MCP environment file: $ProdMcpEnvPath" }
-$RequiredProductionMcpEnv = @(
-  "BASE_URL",
-  "MONGO_URI",
-  "DB_NAME",
-  "MOFACTS_MONGO_REPLICA_SET_NAME"
-)
-$ProductionMcpEnvKeys = Select-String -Path $ProdMcpEnvPath -Pattern "^[A-Za-z_][A-Za-z0-9_]*=" | ForEach-Object { ($_.Line -split "=", 2)[0] }
-$MissingProductionMcpEnv = $RequiredProductionMcpEnv | Where-Object { $ProductionMcpEnvKeys -notcontains $_ }
-if ($MissingProductionMcpEnv) { throw "Missing production MCP env keys: $($MissingProductionMcpEnv -join ', ')" }
-ssh -i $ProdKey $ProdHost "sudo mkdir -p /var/www/mofacts-mcp-sidecar/services/playwright-mcp /var/www/mofacts-mcp-sidecar/services/mongo-mcp/src && sudo chown -R ubuntu:ubuntu /var/www/mofacts-mcp-sidecar"
-
-scp -i $ProdKey .\docker-compose.yml "${ProdHost}:/var/www/mofacts-mcp-sidecar/docker-compose.yml"
-scp -i $ProdKey .\docker-compose.remote-server.yml "${ProdHost}:/var/www/mofacts-mcp-sidecar/docker-compose.remote-server.yml"
-scp -i $ProdKey $ProdMcpEnvPath "${ProdHost}:/tmp/mofacts-mcp-production.env"
-ssh -i $ProdKey $ProdHost "sudo install -o root -g root -m 600 /tmp/mofacts-mcp-production.env /var/www/mofacts-mcp-sidecar/.env && rm -f /tmp/mofacts-mcp-production.env"
-ssh -i $ProdKey $ProdHost "rm -rf /var/www/mofacts-mcp-sidecar/services/playwright-mcp /var/www/mofacts-mcp-sidecar/services/mongo-mcp && mkdir -p /var/www/mofacts-mcp-sidecar/services/playwright-mcp /var/www/mofacts-mcp-sidecar/services/mongo-mcp/src"
-
-scp -i $ProdKey .\services\playwright-mcp\Dockerfile "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/playwright-mcp/Dockerfile"
-scp -i $ProdKey .\services\playwright-mcp\mofacts-entrypoint.cjs "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/playwright-mcp/mofacts-entrypoint.cjs"
-scp -i $ProdKey .\services\mongo-mcp\.dockerignore "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/mongo-mcp/.dockerignore"
-scp -i $ProdKey .\services\mongo-mcp\Dockerfile "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/mongo-mcp/Dockerfile"
-scp -i $ProdKey .\services\mongo-mcp\package.json "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/mongo-mcp/package.json"
-scp -i $ProdKey .\services\mongo-mcp\package-lock.json "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/mongo-mcp/package-lock.json"
-scp -i $ProdKey -r .\services\mongo-mcp\src\* "${ProdHost}:/var/www/mofacts-mcp-sidecar/services/mongo-mcp/src/"
-
-ssh -i $ProdKey $ProdHost "test -f /var/www/mofacts-mcp-sidecar/docker-compose.yml && test -f /var/www/mofacts-mcp-sidecar/docker-compose.remote-server.yml && sudo test -f /var/www/mofacts-mcp-sidecar/.env && sudo stat -c '%U:%G:%a' /var/www/mofacts-mcp-sidecar/.env | grep -qx 'root:root:600' && test -f /var/www/mofacts-mcp-sidecar/services/playwright-mcp/Dockerfile && test -f /var/www/mofacts-mcp-sidecar/services/playwright-mcp/mofacts-entrypoint.cjs && test -d /var/www/mofacts-mcp-sidecar/services/mongo-mcp && cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-prod --env-file .env -f docker-compose.yml -f docker-compose.remote-server.yml config --quiet"
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-prod --env-file .env -f docker-compose.yml -f docker-compose.remote-server.yml up -d --build"
-
-
-# ---------------------------------------------------------------------------
 # Local app loops
 # ---------------------------------------------------------------------------
 
@@ -492,8 +479,6 @@ ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker compose --env-file
 
 # MCP checks.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-staging -f docker-compose.yml -f docker-compose.staging-server.yml ps"
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-prod --env-file .env -f docker-compose.yml -f docker-compose.remote-server.yml ps"
 
 # Stop MCP sidecars.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-staging -f docker-compose.yml -f docker-compose.staging-server.yml down"
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-prod --env-file .env -f docker-compose.yml -f docker-compose.remote-server.yml down"
