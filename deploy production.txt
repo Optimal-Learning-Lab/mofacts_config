@@ -1,425 +1,53 @@
-# MoFaCTS deploy/build cheat sheet
+# MoFaCTS operation-specific deployment commands
+# Production authorization never includes regular staging.
+# Canonical procedure: C:\dev\MoFaCTS\docs\deployment\complete-system-release.md
+# Command contract: C:\dev\MoFaCTS\deploy\release\README.md
+# Rollout evidence: C:\dev\MoFaCTS\docs-developer\release-automation-status.md
+# Paste only the requested operation. Do not execute this reference sheet whole.
+# The maintained driver replaces the former inline production/settings blocks.
+# It preserves the existing release-services manifest and release-record owner.
+# Required source/CI/image/audit gates precede release acceptance; an earlier
+# accepted release or a local test is not qualification of new automation.
 
-# Use PowerShell 7.4 or newer. Paste only the section for the intended operation.
-# Set the operator-local inputs and define Update-ProductionVideoCatalogKeys,
-# then paste the complete
-# production app & { ... } block. Do not execute the whole cheat sheet.
-# PowerShell comments start with #, so comment lines are safe to paste.
-# Lines inside ssh "..." run on Linux. Keep those as plain commands.
-#
-# This is the private operator cheat sheet for the current hosted MoFaCTS
-# deployment. Public/open-core deploy docs live in:
-#   C:\dev\MoFaCTS\docs\deployment
-#
-# Architecture reminders:
-# - App deploy and MCP sidecar deploy are separate tasks.
+$MofactsRoot = 'C:\dev\MoFaCTS'
+$ConfigRoot = 'C:\dev\mofacts_config'
+$DeployDir = Join-Path $MofactsRoot 'deploy'
+$SidecarDir = Join-Path $MofactsRoot 'mofacts-mcp-sidecar'
+$OperatorRoot = Join-Path $env:USERPROFILE 'OneDrive\Desktop'
+$LocalSettingsPath = Join-Path $OperatorRoot 'settings.local.json'
+$StageEnvPath = Join-Path $OperatorRoot '.env.staging'
+$StageKey = Join-Path $OperatorRoot 'mykey.pem'
+$StageHost = 'ubuntu@44.253.109.187'
+$ProdHost = 'ubuntu@mofacts-production.tailb207d2.ts.net'
+$ProdKey = Join-Path $OperatorRoot 'prodkey.pem'
+$PinnedVersion = (Get-Content -LiteralPath (Join-Path $MofactsRoot 'mofacts\package.json') -Raw | ConvertFrom-Json).engines.node
+$PinnedNode = Join-Path $env:LOCALAPPDATA "MoFaCTS\tools\node-v$PinnedVersion-win-x64\node.exe"
+$ReleaseCommand = Join-Path $DeployDir 'release\Invoke-MofactsRelease.ps1'
 
-# Operator-local inputs. Keep these in the private config repo, not the public
-# app repo. These paths are intentionally convenient for this workstation.
-$MofactsRoot = "C:\dev\MoFaCTS"
-$ConfigRoot = "C:\dev\mofacts_config"
-$DeployDir = Join-Path $MofactsRoot "deploy"
-$SidecarDir = Join-Path $MofactsRoot "mofacts-mcp-sidecar"
-$ProdChangeStreamsComposePath = Join-Path $ConfigRoot "docker-compose.production-change-streams.yml"
-$OperatorRoot = Join-Path $env:USERPROFILE "OneDrive\Desktop"
-$ActiveProjectsRoot = Join-Path $env:USERPROFILE "OneDrive\Active projects"
-$LocalSettingsPath = Join-Path $OperatorRoot "settings.local.json"
-$StageEnvPath = Join-Path $OperatorRoot ".env.staging"
-$StageSettingsPath = Join-Path $OperatorRoot "settingsstaging.json"
-$ProdEnvPath = Join-Path $OperatorRoot ".env.production"
-$ProdSettingsPath = Join-Path $OperatorRoot "settings.json"
-$ProdReleaseRecordPath = Join-Path $OperatorRoot "mofacts-production-release.json"
-$Staging2OperatorRoot = Join-Path $OperatorRoot "MoFaCTS-Lightsail-Test"
-$QualifiedStagingRecordPath = Join-Path $Staging2OperatorRoot "mofacts-staging2-release.json"
-# Before deployment, add MOFACTS_SECURITY_AUDIT_INGEST_SECRET to
-# .env.production and copy the same value to the protected GitHub environment
-# as AUDIT_REPORT_INGEST_SECRET. Never paste the value into this file.
-$StageKey = Join-Path $OperatorRoot "mykey.pem"
-$ProdKey = Join-Path $OperatorRoot "prodkey.pem"
-$StageReplicaKey = Join-Path $OperatorRoot "staging-mongodb-keyfile"
-$ProdReplicaKey = Join-Path $OperatorRoot "production-mongodb-keyfile"
-$StageHost = "ubuntu@44.253.109.187"
-$ProdHost = "ubuntu@mofacts-production.tailb207d2.ts.net"
-$SamlDir = Join-Path $ActiveProjectsRoot "mofacts-saml"
+# Select the existing private operation manifest for this exact frozen release.
+# It explicitly names target, application/services/settings operation, source,
+# immutable service images, all private updates and existing verification evidence.
+# Do not copy provider keys from localhost implicitly or edit settings in preflight.
+# $OperationManifest = '<absolute private operation JSON>'
+# & $ReleaseCommand -Action preflight -Manifest $OperationManifest -NodeExecutable $PinnedNode
+# & $ReleaseCommand -Action deploy -Manifest $OperationManifest -NodeExecutable $PinnedNode
+# & $ReleaseCommand -Action status -Manifest $OperationManifest -NodeExecutable $PinnedNode
+# After actual readiness/learner/export checks, use their private evidence:
+# & $ReleaseCommand -Action accept -Manifest $OperationManifest -NodeExecutable $PinnedNode `
+#   -Acceptance $AcceptanceFile -PersonalExport $TestStudentExport -ExportExpectation $PrivateExportExpectation
+# For a failed release, inspect status and use the captured complete recovery unit:
+# & $ReleaseCommand -Action rollback -Manifest $OperationManifest -NodeExecutable $PinnedNode
+# Database/Redis snapshot restoration refuses after possible newer learner writes.
+# Never bypass that guard. Preserve failed candidate data for reviewed reconciliation.
 
+# Build/CI are separate authorized operations using the existing isolated Linux
+# executor and canonical Dockerfile. Full Meteor runs require their single-use
+# authorization. Production consumes the exact staging2-qualified digests.
+# The maintained images.compose.json override must remain in subsequent Compose
+# operations. Do not paste an older standalone production Compose command.
 
-# ---------------------------------------------------------------------------
-# Prepare production video-catalog keys before deployment
-# ---------------------------------------------------------------------------
+# Other environments below retain their separate owners and permissions.
 
-function Update-ProductionVideoCatalogKeys {
-$ErrorActionPreference = 'Stop'
-# Copy only the YouTube and Supadata keys from the private localhost settings
-# into the authoritative private production settings. Preserve all other settings.
-# Both the app deployment and settings-only update call this same preparation.
-# Never paste key values into this file or print either settings object.
-$LocalVideoKeys = (Get-Content -LiteralPath $LocalSettingsPath -Raw | ConvertFrom-Json -AsHashtable)['private']['sparcVideoCatalog']
-if ($LocalVideoKeys -isnot [System.Collections.IDictionary]) { throw "Local settings have no private.sparcVideoCatalog configuration" }
-$VideoKeyNames = @('youtubeApiKey', 'supadataApiKey')
-foreach ($VideoKeyName in $VideoKeyNames) {
-  if ($LocalVideoKeys[$VideoKeyName] -isnot [string] -or [string]::IsNullOrWhiteSpace($LocalVideoKeys[$VideoKeyName])) { throw "Missing local video-catalog key: $VideoKeyName" }
-}
-$ProdSettingsJson = Get-Content -LiteralPath $ProdSettingsPath -Raw | ConvertFrom-Json -AsHashtable
-if (!$ProdSettingsJson.Contains('private')) { $ProdSettingsJson['private'] = @{} }
-if ($ProdSettingsJson['private'] -isnot [System.Collections.IDictionary]) { throw "Production private settings must be an object" }
-if (!$ProdSettingsJson['private'].Contains('sparcVideoCatalog')) { $ProdSettingsJson['private']['sparcVideoCatalog'] = @{} }
-if ($ProdSettingsJson['private']['sparcVideoCatalog'] -isnot [System.Collections.IDictionary]) { throw "Production video-catalog settings must be an object" }
-foreach ($VideoKeyName in $VideoKeyNames) { $ProdSettingsJson['private']['sparcVideoCatalog'][$VideoKeyName] = $LocalVideoKeys[$VideoKeyName] }
-[IO.File]::WriteAllText($ProdSettingsPath, ($ProdSettingsJson | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
-Remove-Variable LocalVideoKeys, ProdSettingsJson
-}
-
-
-# ---------------------------------------------------------------------------
-# Production app deploy
-# ---------------------------------------------------------------------------
-
-& {
-# Keep failures inside one operation scope so no failed native command can
-# continue to publication, startup, or release recording. Preferences are local
-# to this block and do not change the operator's session.
-if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Production deployment requires PowerShell 7.4 or newer' }
-$ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
-# Verify the standard recording prerequisite before any deployment/config update.
-$ExpectedProductionNodeVersion = (Get-Content -LiteralPath (Join-Path $MofactsRoot 'mofacts\package.json') -Raw | ConvertFrom-Json).engines.node
-$ProductionNodeExecutable = & (Join-Path $DeployDir 'resolve-node-runtime.ps1') -NodeExecutable (Join-Path $env:LOCALAPPDATA "MoFaCTS\tools\node-v$ExpectedProductionNodeVersion-win-x64\node.exe")
-$ProductionRecordingTool = Join-Path $DeployDir 'record-deployment-release.ps1'
-$ProductionKnownHostsPath = Join-Path $env:USERPROFILE '.ssh\known_hosts'
-if (!(Test-Path -LiteralPath $ProductionRecordingTool -PathType Leaf)) { throw 'Missing standard verified release-recording helper' }
-if (!(Test-Path -LiteralPath $ProductionKnownHostsPath -PathType Leaf)) { throw 'Establish and verify production SSH host trust before deployment' }
-$ProductionParticipantChecksPassed = $false
-Update-ProductionVideoCatalogKeys
-
-$ProdImageRepository = "ppavlikmemphis/mofacts-mini"
-$ProdApacheTlsSitePath = Join-Path $ConfigRoot "production\apache\000-default-le-ssl.conf"
-$ProdReceiptComposePath = Join-Path $DeployDir "security-audit\receiver-release.compose.yml"
-
-cd $DeployDir
-
-if (!(Test-Path $ProdKey)) { throw "Missing production SSH key: $ProdKey" }
-if (!(Test-Path $ProdReplicaKey)) { throw "Missing production MongoDB replica-set keyfile: $ProdReplicaKey" }
-if (!(Test-Path .\docker-compose.yml)) { throw "Missing production compose file" }
-if (!(Test-Path $ProdChangeStreamsComposePath)) { throw "Missing production Change Streams compose overlay: $ProdChangeStreamsComposePath" }
-if (!(Test-Path $ProdEnvPath)) { throw "Missing production env file: $ProdEnvPath" }
-if (!(Test-Path $ProdSettingsPath)) { throw "Missing production settings file: $ProdSettingsPath" }
-if (!(Test-Path $ProdApacheTlsSitePath)) { throw "Missing production Apache TLS site: $ProdApacheTlsSitePath" }
-if (!(Test-Path $ProdReceiptComposePath)) { throw "Missing production release-receipt Compose overlay: $ProdReceiptComposePath" }
-if (!(Test-Path $QualifiedStagingRecordPath)) { throw "Missing accepted staging release record: $QualifiedStagingRecordPath" }
-if (!(Test-Path .\mongo-init\01-create-mofacts-app-user.js)) { throw "Missing Mongo app-user init script" }
-if (!(Test-Path "$SamlDir\memphis-saml-public-cert.pem")) { throw "Missing Memphis SAML public cert" }
-if (!(Test-Path "$SamlDir\memphis-saml-private-key.pem")) { throw "Missing Memphis SAML private key" }
-$ProdChangeStreamsComposeText = Get-Content -LiteralPath $ProdChangeStreamsComposePath -Raw
-if ([regex]::Matches($ProdChangeStreamsComposeText, '(?m)^[ \t]*HTTP_FORWARDED_COUNT:[ \t]*''1''[ \t]*$').Count -ne 1) {
-  throw "Production Compose overlay must set HTTP_FORWARDED_COUNT to exactly one trusted proxy"
-}
-$QualifiedStagingRecord = Get-Content -LiteralPath $QualifiedStagingRecordPath -Raw | ConvertFrom-Json -AsHashtable
-# Set this to the SHA frozen for the requested release in the build manifest.
-# Keep it independent of the staging records this operation is verifying.
-$RequestedRevision = [string]$env:MOFACTS_PRODUCTION_CANDIDATE_REVISION
-if ($RequestedRevision -cnotmatch '^[0-9a-f]{40}$' -or $QualifiedStagingRecord.baseCommit -cne $RequestedRevision) {
-  throw "The requested frozen revision must match staging2's accepted revision $($QualifiedStagingRecord.baseCommit)"
-}
-$SelectedStaging2Tag = [string]$QualifiedStagingRecord.tag
-if ($SelectedStaging2Tag -cnotmatch '^release-[a-zA-Z0-9_-]+$') { throw 'Invalid staging2 release evidence directory' }
-$CandidateEvidence = Join-Path $Staging2OperatorRoot "release-evidence/$SelectedStaging2Tag"
-$QualifiedStagingPublicationPath = Join-Path $CandidateEvidence 'published-image.json'
-$QualifiedStagingPublication = Get-Content -LiteralPath $QualifiedStagingPublicationPath -Raw | ConvertFrom-Json -AsHashtable
-$ProdReleaseCommit = [string]$QualifiedStagingRecord['baseCommit']
-$ProdWorkingTreeDirty = [bool]$QualifiedStagingRecord['includedUncommittedLocalChanges']
-$ProdImageDigest = [string]$QualifiedStagingRecord['digest']
-$ProdImageConfigDigest = [string]$QualifiedStagingRecord['imageId']
-$QualifiedStagingImage = [string]$QualifiedStagingRecord['image']
-if ($ProdReleaseCommit -notmatch '^[0-9a-f]{40}$') { throw "Accepted staging record has no exact source revision" }
-if ($ProdWorkingTreeDirty) { throw "Production promotion requires a clean accepted staging release" }
-if ($QualifiedStagingRecord['acceptance'] -ne 'operator-confirmed readiness and participant smoke checks') { throw "Staging release has not completed participant acceptance" }
-if ($QualifiedStagingImage -notmatch '^ppavlikmemphis/mofacts-staging2:[A-Za-z0-9_.-]+$') { throw "Accepted image is not from the isolated staging2 repository" }
-if ($ProdImageDigest -notmatch '^sha256:[0-9a-f]{64}$' -or $ProdImageConfigDigest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Accepted staging image identities are invalid" }
-if ($QualifiedStagingPublication['kind'] -ne 'index' -or $QualifiedStagingPublication['digest'] -ne $ProdImageDigest -or $QualifiedStagingPublication['configDigest'] -ne $ProdImageConfigDigest -or $QualifiedStagingPublication['platform'] -ne 'linux/amd64' -or [string]$QualifiedStagingPublication['platformManifestDigest'] -notmatch '^sha256:[0-9a-f]{64}$') {
-  throw "Accepted staging publication does not match the release record"
-}
-$ProdPlatformManifestDigest = [string]$QualifiedStagingPublication['platformManifestDigest']
-# Production qualification belongs to staging2. Regular staging is updated
-# only when the user explicitly requests a preview; it is not a release gate.
-function Assert-Staging2ProductionCandidate {
-  $Options = @('-F','none','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o',"UserKnownHostsFile=$Staging2OperatorRoot/known_hosts",'-o','HostKeyAlias=3.130.112.168','-i',"$Staging2OperatorRoot/mofacts-test-rsa.pem")
-  $Target = 'ubuntu@100.84.101.60'
-  $Before = (& ssh @Options $Target 'sudo docker inspect mofacts --format "{{.Id}} {{.Image}} {{.State.Health.Status}}"').Trim().Split(' ')
-  if ($LASTEXITCODE -ne 0 -or $Before.Count -ne 3 -or $Before[0] -cnotmatch '^[a-f0-9]{64}$' -or
-      $Before[1] -cnotin @($ProdImageDigest,$ProdImageConfigDigest,$ProdPlatformManifestDigest) -or $Before[2] -cne 'healthy') {
-    throw 'Staging2 running image or health differs from the qualified candidate'
-  }
-  $ProofBytes = & ssh @Options $Target 'sudo docker exec mofacts cat /opt/mofacts-source-observation.json'
-  if ($LASTEXITCODE -ne 0) { throw 'Staging2 embedded source acquisition failed' }
-  $Proof = ($ProofBytes -join [Environment]::NewLine) | ConvertFrom-Json
-  if ($Proof.state -cne 'source-matched-unqualified' -or $Proof.identity.baseCommit -cne $ProdReleaseCommit -or
-      $Proof.identity.includedUncommittedLocalChanges -ne $false) { throw 'Staging2 embedded source differs from the qualified candidate' }
-  $Acquisition = & ssh @Options $Target 'sudo /usr/local/sbin/mofacts-host-exposure-audit'
-  if ($LASTEXITCODE -ne 0) { throw 'Live staging2 receipt acquisition failed' }
-  $Receipt = (($Acquisition -join [Environment]::NewLine) | ConvertFrom-Json).releaseReceipt
-  if ($Receipt.result -cne 'MATCH' -or $Receipt.receipt.baseCommit -cne $ProdReleaseCommit -or
-      $Receipt.receipt.digest -cne $ProdImageDigest -or $Receipt.receipt.imageId -cne $ProdImageConfigDigest -or
-      $Receipt.receipt.publishedImage.platformManifestDigest -cne $ProdPlatformManifestDigest) {
-    throw 'Live staging2 source, image or platform differs from the approved handoff'
-  }
-  $After = (& ssh @Options $Target 'sudo docker inspect mofacts --format "{{.Id}}"').Trim()
-  if ($LASTEXITCODE -ne 0 -or $After -cne $Before[0]) { throw 'Staging2 changed during candidate verification' }
-}
-
-
-$QualifiedStagingImageRepository = $QualifiedStagingImage.Substring(0, $QualifiedStagingImage.LastIndexOf(':'))
-if ($QualifiedStagingImage -cne "$($QualifiedStagingImageRepository):$SelectedStaging2Tag") { throw 'Staging2 tag differs from its release record' }
-Assert-Staging2ProductionCandidate
-# Acquire the exact administrator download as receiver-readback.json in the
-# candidate directory. The accepted receipt and original Trivy output belong
-# to the same audit run. Missing or mismatched evidence stops promotion.
-$QualificationVerifier = Join-Path $MofactsRoot 'mofacts/scripts/security-audit/qualification/verifyProductionCandidate.mjs'
-& node $QualificationVerifier $ProdReleaseCommit "$QualifiedStagingImageRepository@$ProdPlatformManifestDigest" (Join-Path $CandidateEvidence 'receiver-readback.json') (Join-Path $CandidateEvidence 'receiver-readback-receipt.json') (Join-Path $CandidateEvidence 'trivy-published.json')
-if ($LASTEXITCODE -ne 0) { throw 'Staging2 full security qualification failed before production promotion' }
-# Application qualification is only one part of complete production security.
-# Prepare the per-target service manifests and scans using the public procedure.
-# Metadata acquisition does not read environment values, settings or learner data.
-$ServiceObserver = Join-Path $DeployDir 'security-audit/observe-service-images.sh'
-$ServiceVerifier = Join-Path $DeployDir 'security-audit/verify-service-images.mjs'
-$ServiceObserverText = Get-Content -LiteralPath $ServiceObserver -Raw
-$Staging2ServicesPath = Join-Path $CandidateEvidence 'observed-services.staging2.json'
-$ServiceObserverText | ssh -F none -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$Staging2OperatorRoot/known_hosts" -o HostKeyAlias=3.130.112.168 -i "$Staging2OperatorRoot/mofacts-test-rsa.pem" ubuntu@100.84.101.60 'tr -d ''\r'' | sudo bash -s -- --project staging2' | Set-Content -LiteralPath $Staging2ServicesPath -Encoding utf8NoBOM
-if ($LASTEXITCODE -ne 0) { throw 'Staging2 service inventory acquisition failed' }
-& $ProductionNodeExecutable $ServiceVerifier (Join-Path $CandidateEvidence 'release-services.staging2.json') $Staging2ServicesPath $CandidateEvidence
-if ($LASTEXITCODE -ne 0) { throw 'Staging2 complete-service image verification failed' }
-$ProdReleaseShortCommit = $ProdReleaseCommit.Substring(0, 12)
-$ProdImageTag = "prod-$ProdReleaseShortCommit"
-$ProdBuildStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmssZ')
-$env:IMAGE_TAG = $ProdImageTag
-$env:MOFACTS_SOURCE_REVISION = $ProdReleaseCommit
-
-$RequiredProductionEnv = @(
-  "METEOR_SETTINGS_HOST_PATH",
-  "MOFACTS_ENV_FILE_HOST_PATH",
-  "ROOT_URL",
-  "MONGO_URL",
-  "EXPECTED_MONGO_DB_NAME",
-  "METEOR_REACTIVITY_ORDER",
-  "DDP_TRANSPORT",
-  "MONGO_INITDB_ROOT_USERNAME",
-  "MONGO_INITDB_ROOT_PASSWORD",
-  "MOFACTS_MONGO_APP_USERNAME",
-  "MOFACTS_MONGO_APP_PASSWORD",
-  "MOFACTS_MONGO_REPLICA_SET_NAME",
-  "MOFACTS_MONGO_REPLICA_SET_MEMBER",
-  "MONGO_REPLICA_SET_KEYFILE_HOST_PATH",
-  "MOFACTS_BACKUP_HOST_PATH",
-  "MOFACTS_REDIS_PASSWORD",
-  "MOFACTS_SECURITY_AUDIT_INGEST_SECRET",
-  "DOCKER_REGISTRY",
-  "IMAGE_NAME",
-  "IMAGE_TAG"
-)
-$ProductionEnvKeys = Select-String -Path $ProdEnvPath -Pattern "^[A-Za-z_][A-Za-z0-9_]*=" | ForEach-Object { ($_.Line -split "=", 2)[0] }
-$MissingProductionEnv = $RequiredProductionEnv | Where-Object { $ProductionEnvKeys -notcontains $_ }
-if ($MissingProductionEnv) { throw "Missing production env keys: $($MissingProductionEnv -join ', ')" }
-$ProductionEnvValues = @{}
-Get-Content $ProdEnvPath | Where-Object { $_ -match "^[A-Za-z_][A-Za-z0-9_]*=" } | ForEach-Object {
-  $Name, $Value = $_ -split "=", 2
-  $ProductionEnvValues[$Name] = $Value
-}
-if ("$($ProductionEnvValues['DOCKER_REGISTRY'])/$($ProductionEnvValues['IMAGE_NAME'])" -ne $ProdImageRepository) { throw "Production image repository does not match the recorded release" }
-if ($ProductionEnvValues['METEOR_REACTIVITY_ORDER'] -ne 'changeStreams') { throw "Production reactivity order must be changeStreams" }
-if ([string]::IsNullOrWhiteSpace($ProductionEnvValues['MOFACTS_SECURITY_AUDIT_INGEST_SECRET']) -or $ProductionEnvValues['MOFACTS_SECURITY_AUDIT_INGEST_SECRET'].Length -lt 32) { throw "Production security audit ingestion secret must contain at least 32 characters" }
-$ProdApacheTlsSiteText = Get-Content -LiteralPath $ProdApacheTlsSitePath -Raw
-$ProdCspHeaderMatches = [regex]::Matches($ProdApacheTlsSiteText, '(?m)^[ \t]*Header always set Content-Security-Policy "([^"]+)"(?:[ \t]+"expr=-z resp\(''Content-Security-Policy''\)")?[ \t]*$')
-if ($ProdCspHeaderMatches.Count -ne 1) { throw "Production Apache TLS site must define exactly one enforced CSP header" }
-$ExpectedProductionCsp = $ProdCspHeaderMatches[0].Groups[1].Value
-# The app's MongoDB driver validates the opaque URI, selected database,
-# authentication, and topology during startup. Do not parse or print the URI.
-# Before this procedure, set MONGO_REPLICA_SET_KEYFILE_HOST_PATH to the remote
-# installed path /etc/mofacts/mongodb-keyfile, choose the immutable replica-set
-# name/member, and update MONGO_URL to the same set identity and authSource.
-
-# Validate the production definition, then promote the already qualified
-# staging2 registry graph. Never rebuild production: staging2 acceptance and
-# production must cover the same immutable bytes.
-docker compose --env-file $ProdEnvPath -f .\docker-compose.yml -f $ProdChangeStreamsComposePath -f $ProdReceiptComposePath config --quiet
-$QualifiedSourceManifest = docker buildx imagetools inspect "$QualifiedStagingImageRepository@$ProdImageDigest" --format '{{json .Manifest}}' | ConvertFrom-Json
-if ($QualifiedSourceManifest.digest -ne $ProdImageDigest) { throw "Accepted staging2 registry root is unavailable" }
-docker buildx imagetools create --tag "$($ProdImageRepository):$ProdImageTag" "$QualifiedStagingImageRepository@$ProdImageDigest"
-$PublishedImageManifest = docker buildx imagetools inspect "$($ProdImageRepository):$ProdImageTag" --format '{{json .Manifest}}' | ConvertFrom-Json
-if ($PublishedImageManifest.digest -ne $ProdImageDigest) { throw "Production promotion changed the qualified registry root" }
-
-# Only after promotion succeeds, keep the authoritative production environment
-# pointed at the promoted image. This changes IMAGE_TAG and preserves all
-# secret values in the Desktop file.
-$ProdEnvText = Get-Content -LiteralPath $ProdEnvPath -Raw
-if ($ProdEnvText -notmatch '(?m)^IMAGE_TAG=') { throw "Production env file has no IMAGE_TAG entry" }
-$ProdEnvText = [regex]::Replace($ProdEnvText, '(?m)^IMAGE_TAG=.*$', "IMAGE_TAG=$ProdImageTag")
-Set-Content -LiteralPath $ProdEnvPath -Value $ProdEnvText -NoNewline
-Write-Host "Published registry tag for source $ProdReleaseCommit. Production cutover is pending."
-Write-Host "Registry image $($ProdImageRepository):$ProdImageTag"
-Write-Host "Unchanged registry root: $ProdImageDigest"
-Write-Host "Linux/amd64 manifest: $ProdPlatformManifestDigest"
-Write-Host "Configuration: $ProdImageConfigDigest"
-
-# Create the runtime filesystem required by the compose mounts.
-ssh -i $ProdKey $ProdHost "command -v docker >/dev/null && docker compose version >/dev/null && sudo mkdir -p /var/www/mofacts/mongo-init /var/www/mofacts/mongodb /etc/mofacts /backups/mofacts /mofactsAssets_override /dynamic-assets && sudo chown -R ubuntu:ubuntu /var/www/mofacts /backups/mofacts"
-
-# Preserve a root-private, exact recovery unit before replacing any production
-# runtime input. It includes the current environment/Compose definitions,
-# release receipt and container/image observations; it never leaves the host.
-$ProdRollbackName = "rollback-$ProdReleaseShortCommit-$ProdBuildStamp"
-$ProdRollbackDirectory = "/etc/mofacts/$ProdRollbackName"
-$ProdRollbackCaptureCommand = @"
-set -eu
-sudo install -d -o root -g root -m 700 '$ProdRollbackDirectory'
-for f in /var/www/mofacts/.env /var/www/mofacts/docker-compose.yaml /var/www/mofacts/docker-compose.change-streams.yaml /var/www/mofacts/docker-compose.security-audit-receipt.yaml /etc/mofacts/release/release-receipt.json; do
-  if sudo test -f "`$f"; then sudo cp -a "`$f" '$ProdRollbackDirectory/'; fi
-done
-sudo docker inspect mofacts > /tmp/mofacts-app-inspect.json
-sudo install -o root -g root -m 600 /tmp/mofacts-app-inspect.json '$ProdRollbackDirectory/app-inspect.json'
-rm -f /tmp/mofacts-app-inspect.json
-sudo sh -c 'docker ps -a --format "{{.Names}} {{.ID}} {{.Image}} {{.Status}}" > "$ProdRollbackDirectory/container-inventory.txt"'
-sudo chmod 600 '$ProdRollbackDirectory/container-inventory.txt'
-"@
-# Pass the nested remote shell program as one native argument. Inline quoting is
-# not stable across supported PowerShell native-argument modes. Normalize the
-# Windows here-string before the Linux shell sees it.
-$ProdRollbackCaptureCommand = $ProdRollbackCaptureCommand.Replace("`r`n", "`n")
-ssh -i $ProdKey $ProdHost $ProdRollbackCaptureCommand
-Remove-Variable ProdRollbackCaptureCommand
-
-# Copy app runtime inputs.
-scp -i $ProdKey .\docker-compose.yml "${ProdHost}:/var/www/mofacts/docker-compose.yaml"
-scp -i $ProdKey $ProdChangeStreamsComposePath "${ProdHost}:/var/www/mofacts/docker-compose.change-streams.yaml"
-scp -i $ProdKey $ProdReceiptComposePath "${ProdHost}:/var/www/mofacts/docker-compose.security-audit-receipt.yaml"
-scp -i $ProdKey $ProdEnvPath "${ProdHost}:/var/www/mofacts/.env"
-scp -i $ProdKey $ProdSettingsPath "${ProdHost}:/var/www/mofacts/settings.json"
-scp -i $ProdKey $ProdApacheTlsSitePath "${ProdHost}:/tmp/000-default-le-ssl.conf"
-scp -i $ProdKey .\mongo-init\01-create-mofacts-app-user.js "${ProdHost}:/var/www/mofacts/mongo-init/01-create-mofacts-app-user.js"
-scp -i $ProdKey .\mongodb\* "${ProdHost}:/var/www/mofacts/mongodb/"
-scp -i $ProdKey .\backup-self-hosted.sh "${ProdHost}:/var/www/mofacts/backup-self-hosted.sh"
-scp -i $ProdKey .\restore-self-hosted.sh "${ProdHost}:/var/www/mofacts/restore-self-hosted.sh"
-scp -i $ProdKey $ProdReplicaKey "${ProdHost}:/tmp/production-mongodb-keyfile"
-ssh -i $ProdKey $ProdHost "sudo install -o root -g root -m 600 /tmp/production-mongodb-keyfile /etc/mofacts/mongodb-keyfile && rm -f /tmp/production-mongodb-keyfile && sudo install -d -o root -g root -m 700 /etc/mofacts/release && chmod 600 /var/www/mofacts/settings.json && chmod 755 /var/www/mofacts/mongodb/*.sh /var/www/mofacts/backup-self-hosted.sh /var/www/mofacts/restore-self-hosted.sh"
-
-# Install Memphis SAML cert/key.
-scp -i $ProdKey "$SamlDir\memphis-saml-public-cert.pem" "${ProdHost}:/tmp/memphis-saml-public-cert.pem"
-scp -i $ProdKey "$SamlDir\memphis-saml-private-key.pem" "${ProdHost}:/tmp/memphis-saml-private-key.pem"
-ssh -i $ProdKey $ProdHost "sudo mv /tmp/memphis-saml-public-cert.pem /mofactsAssets_override/memphis-saml-public-cert.pem && sudo mv /tmp/memphis-saml-private-key.pem /mofactsAssets_override/memphis-saml-private-key.pem && sudo chown root:root /mofactsAssets_override/memphis-saml-*.pem && sudo chmod 644 /mofactsAssets_override/memphis-saml-public-cert.pem && sudo chmod 600 /mofactsAssets_override/memphis-saml-private-key.pem"
-
-# Preflight the complete production configuration without starting or replacing services.
-ssh -i $ProdKey $ProdHost "test -f /var/www/mofacts/docker-compose.yaml && test -f /var/www/mofacts/docker-compose.change-streams.yaml && test -f /var/www/mofacts/docker-compose.security-audit-receipt.yaml && test -f /var/www/mofacts/.env && test -f /var/www/mofacts/settings.json && test -f /tmp/000-default-le-ssl.conf && test -f /var/www/mofacts/mongo-init/01-create-mofacts-app-user.js && test -f /var/www/mofacts/mongodb/entrypoint.sh && test -f /var/www/mofacts/mongodb/init-replica-set.sh && sudo test -s /etc/mofacts/mongodb-keyfile && sudo test -d /etc/mofacts/release && test -x /var/www/mofacts/backup-self-hosted.sh && test -x /var/www/mofacts/restore-self-hosted.sh && test -f /mofactsAssets_override/memphis-saml-public-cert.pem && test -f /mofactsAssets_override/memphis-saml-private-key.pem && test -d /dynamic-assets && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml config --quiet"
-
-# Pull the immutable published digest, then give those exact bytes the Compose
-# release tag. Prevent Compose from resolving a mutable registry tag again.
-# Keep the existing production replica set and Change Streams overlay.
-Assert-Staging2ProductionCandidate
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker pull '$($ProdImageRepository)@$ProdImageDigest' && sudo docker tag '$($ProdImageRepository)@$ProdImageDigest' '$($ProdImageRepository):$ProdImageTag' && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml up -d --no-deps --no-build --pull never --wait mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
-$PublishedProductionImageId = (ssh -i $ProdKey $ProdHost "sudo docker image inspect '$($ProdImageRepository)@$ProdImageDigest' --format '{{.Id}}'").Trim()
-$RunningProductionImageId = (ssh -i $ProdKey $ProdHost "sudo docker inspect mofacts --format '{{.Image}}'").Trim()
-if ($PublishedProductionImageId -notmatch '^sha256:[0-9a-f]{64}$' -or $RunningProductionImageId -ne $PublishedProductionImageId) {
-  throw 'Production container image does not match the immutable published digest'
-}
-$RunningProductionImage = (ssh -i $ProdKey $ProdHost "sudo docker inspect mofacts --format '{{.Config.Image}}'").Trim()
-if ($RunningProductionImage -ne "$($ProdImageRepository):$ProdImageTag") { throw "Production container is not running the published image: $RunningProductionImage" }
-$RunningProductionLabelsJson = (ssh -i $ProdKey $ProdHost "sudo docker inspect mofacts --format '{{json .Config.Labels}}'").Trim()
-$RunningProductionLabels = $RunningProductionLabelsJson | ConvertFrom-Json -AsHashtable
-$RunningProductionRevision = $RunningProductionLabels['org.opencontainers.image.revision']
-if ($RunningProductionRevision -ne $ProdReleaseCommit) { throw "Production image source-revision label does not match the deployed release" }
-
-# Install the tracked production TLS virtual host. Preserve the active file and
-# restore it automatically if Apache validation or reload fails.
-ssh -i $ProdKey $ProdHost "set -eu; sudo cp /etc/apache2/sites-available/000-default-le-ssl.conf /tmp/000-default-le-ssl.conf.rollback; sudo install -o root -g root -m 644 /tmp/000-default-le-ssl.conf /etc/apache2/sites-available/000-default-le-ssl.conf; if sudo apache2ctl configtest && sudo systemctl reload apache2; then sudo rm -f /tmp/000-default-le-ssl.conf /tmp/000-default-le-ssl.conf.rollback; else sudo install -o root -g root -m 644 /tmp/000-default-le-ssl.conf.rollback /etc/apache2/sites-available/000-default-le-ssl.conf; sudo apache2ctl configtest; sudo systemctl reload apache2; sudo rm -f /tmp/000-default-le-ssl.conf /tmp/000-default-le-ssl.conf.rollback; exit 1; fi"
-$ProductionHeadResponse = Invoke-WebRequest -Uri "https://mofacts.optimallearning.org/admin/security-audits" -Method Head
-$LiveProductionCsp = [string]$ProductionHeadResponse.Headers['Content-Security-Policy']
-if ($LiveProductionCsp -ne $ExpectedProductionCsp) { throw "Production CSP header does not match the tracked Apache TLS site" }
-
-# /health is process liveness, not application acceptance. Use the existing
-# authenticated admin check; never bypass its authorization from SSH.
-# This is an operator attestation, not an automated readiness result.
-Write-Host 'Before recording this release, sign in to https://mofacts.optimallearning.org/admin/tests as an administrator and run Deployment Readiness.'
-Write-Host 'Require every readiness check to pass, including MongoDB/Change Streams, Redis, storage, backup configuration, and TDF expressions.'
-Write-Host 'Verify login, content listing, a representative practice response and reload/resume, data export, and dynamic media. For SPARC/speech changes, verify the intended provider and recognizer in production; localhost keys are not transferred.'
-$ProductionAcceptance = Read-Host "Only after all checks pass, enter VERIFIED $ProdImageTag (anything else stops without writing the release record)"
-if ($ProductionAcceptance -cne "VERIFIED $ProdImageTag") { throw 'Production acceptance was not confirmed; release record was not written' }
-$ProductionParticipantChecksPassed = $true
-# Recheck the running image after interactive checks before recording success.
-$RunningProductionImageId = (ssh -i $ProdKey $ProdHost "sudo docker inspect mofacts --format '{{.Image}}'").Trim()
-
-# Automatically record the successfully deployed immutable release beside the
-# authoritative Desktop inputs. Keep verification and recording in one
-# statement so a failed deployment cannot be recorded by continuing below an
-# earlier exception.
-if (
-  [string]::IsNullOrWhiteSpace($ProdImageDigest) -or
-  $ProdImageDigest -notmatch '^sha256:[0-9a-f]{64}$' -or
-  $PublishedProductionImageId -notmatch '^sha256:[0-9a-f]{64}$' -or
-  $RunningProductionImageId -ne $PublishedProductionImageId -or
-  $RunningProductionImage -ne "$($ProdImageRepository):$ProdImageTag" -or
-  $RunningProductionRevision -ne $ProdReleaseCommit -or
-  $LiveProductionCsp -ne $ExpectedProductionCsp -or
-  !$ProductionParticipantChecksPassed
-) {
-  throw "Production deployment is not verified; release record was not written"
-} else {
-  # Use one verified record/history owner after the existing acceptance checks.
-  # The candidate carries no claimed configuration ID; the observer resolves it.
-  $ProductionEvidenceRoot = Join-Path $OperatorRoot 'mofacts-release-evidence'
-  New-Item -ItemType Directory -Path $ProductionEvidenceRoot -Force | Out-Null
-  $ProductionEvidenceDirectory = Join-Path $ProductionEvidenceRoot ("$ProdImageTag-" + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Path $ProductionEvidenceDirectory | Out-Null
-  # Keep complete live service acceptance beside the protected app receipt.
-  $ProductionServicesPath = Join-Path $ProductionEvidenceDirectory 'observed-services.production.json'
-  $ServiceObserverText | ssh -F none -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i $ProdKey $ProdHost 'tr -d ''\r'' | sudo bash -s' | Set-Content -LiteralPath $ProductionServicesPath -Encoding utf8NoBOM
-  if ($LASTEXITCODE -ne 0) { throw 'Production service inventory acquisition failed; release remains incomplete' }
-  & $ProductionNodeExecutable $ServiceVerifier (Join-Path $CandidateEvidence 'release-services.production.json') $ProductionServicesPath $CandidateEvidence | Set-Content -LiteralPath (Join-Path $ProductionEvidenceDirectory 'service-verification.json') -Encoding utf8NoBOM
-  if ($LASTEXITCODE -ne 0) { throw 'Production complete-service image verification failed; use the saved rollback unit' }
-  $ProductionCandidatePath = Join-Path $ProductionEvidenceDirectory 'accepted-candidate.json'
-  [ordered]@{
-    deployedAtUtc = [DateTime]::UtcNow.ToString('o')
-    baseCommit = $ProdReleaseCommit
-    includedUncommittedLocalChanges = $ProdWorkingTreeDirty
-    image = "$($ProdImageRepository):$ProdImageTag"
-    tag = $ProdImageTag
-    digest = $ProdImageDigest
-  } | ConvertTo-Json | Set-Content -LiteralPath $ProductionCandidatePath -Encoding utf8NoBOM
-  & $ProductionRecordingTool -NodeExecutable $ProductionNodeExecutable -RecordPath $ProdReleaseRecordPath `
-    -CandidatePath $ProductionCandidatePath -SshHost $ProdHost -SshKey $ProdKey `
-    -KnownHosts $ProductionKnownHostsPath -EvidenceDirectory $ProductionEvidenceDirectory `
-    -ParticipantChecksPassed:$ProductionParticipantChecksPassed
-  $ProductionReceiptPath = Join-Path $ProductionEvidenceDirectory 'release-receipt.json'
-  if (!(Test-Path -LiteralPath $ProductionReceiptPath -PathType Leaf)) { throw 'Verified recorder did not produce the V2 release receipt' }
-  scp -i $ProdKey $ProductionReceiptPath "${ProdHost}:/tmp/mofacts-release-receipt.json"
-  ssh -i $ProdKey $ProdHost "set -eu; sudo /usr/local/libexec/mofacts-security-audit/release-receipt.sh install-v2 < /tmp/mofacts-release-receipt.json; rm -f /tmp/mofacts-release-receipt.json; sudo /usr/local/libexec/mofacts-security-audit/release-receipt.sh read-v2"
-  if ($LASTEXITCODE -ne 0) { throw 'Production release receipt installation or readback failed; use the saved rollback unit' }
-}
-
-# Production Change Streams are owned by the private production overlay and
-# authoritative Desktop environment. Keep the test-only qualification flag
-# false. Change Streams are the only supported reactive driver. If startup or
-# qualification fails, stop and repair the owning incompatibility; do not
-# switch the application to polling. Keep the replica set authoritative.
-} # End production app deployment. Failed checks do not write a new release record.
-
-# ---------------------------------------------------------------------------
-# Video-key settings-only update AFTER an in-progress deployment finishes
-# ---------------------------------------------------------------------------
-
-# Use this section only when updating keys without deploying a new image.
-# Define Update-ProductionVideoCatalogKeys above first; this block calls it.
-# A normal app deployment already copies settings and starts the new app;
-# it does not need this extra restart. An already-running app reads changed
-# settings at its next startup. No image build, push, or database restart is needed.
-& {
-if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Production settings update requires PowerShell 7.4 or newer' }
-$ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
-Update-ProductionVideoCatalogKeys
-scp -i $ProdKey $ProdSettingsPath "${ProdHost}:/var/www/mofacts/settings.json"
-if ($LASTEXITCODE -ne 0) { throw "Production video-catalog settings upload failed; app was not restarted" }
-ssh -i $ProdKey $ProdHost "chmod 600 /var/www/mofacts/settings.json && cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml restart --no-deps mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
-if ($LASTEXITCODE -ne 0) { throw "Production settings reload failed; inspect the application status" }
-}
-
-# ---------------------------------------------------------------------------
 # Production MCP services were retired by the operator on 2026-12-04.
 # Recovery configuration is archived privately on the production host.
 
@@ -491,7 +119,7 @@ ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker comp
 
 # App checks.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-staging && sudo docker compose -p mofacts-staging --env-file .env -f docker-compose.yaml -f docker-compose.staging.yaml ps"
-ssh -i $ProdKey $ProdHost "cd /var/www/mofacts && sudo docker compose --env-file .env -f docker-compose.yaml -f docker-compose.change-streams.yaml -f docker-compose.security-audit-receipt.yaml ps"
+# Production: use the maintained status action with its selected private operation manifest above.
 
 # MCP checks.
 ssh -i $StageKey $StageHost "cd /var/www/mofacts-mcp-sidecar && sudo docker compose -p mofacts-mcp-staging -f docker-compose.yml -f docker-compose.staging-server.yml ps"
