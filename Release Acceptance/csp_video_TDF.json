@@ -1,0 +1,49 @@
+{
+  "tutor": {
+    "setspec": {
+      "lessonname": "Staging2 CSP Video Synthetic",
+      "stimulusfile": "csp_video_stims.json",
+      "shuffleclusters": "0-1",
+      "userselect": "true",
+      "lfparameter": "0.85",
+      "audioInputEnabled": "false",
+      "audioPromptMode": "silent",
+      "hintsEnabled": false
+    },
+    "unit": [
+      {
+        "unitname": "Instructions",
+        "unitinstructions": "This is synthetic audit content. Type the named color."
+      },
+      {
+        "unitname": "Practice",
+        "deliverySettings": {
+          "displayTimeoutBar": false,
+          "displayTimeoutCountdown": false,
+          "displayPerformance": true,
+          "feedbackLayout": "inline",
+          "purestudy": 1000,
+          "drill": 60000,
+          "skipstudy": "true",
+          "reviewstudy": 1000,
+          "correctprompt": 500,
+          "fontsize": 24,
+          "optimalThreshold": 0.8,
+          "practiceseconds": 0
+        },
+        "videosession": {
+          "clusterlist": "0-1",
+          "unitMode": "video",
+          "calculateProbability": "p.y = 0.5; p.probability = 0.5; return p",
+          "videosource": "https://www.youtube.com/watch?v=TitrRpMUt0I",
+          "questions": [
+            0
+          ],
+          "questiontimes": [
+            10
+          ]
+        }
+      }
+    ]
+  }
+}

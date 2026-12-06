@@ -1,0 +1,271 @@
+{
+  "setspec": {
+    "clusters": [
+      {
+        "clusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+        "stims": [
+          {
+            "clusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+            "text": "Repeated-sampling interpretation assumes random samples and the same interval-construction method across repetitions.",
+            "response": {
+              "correctResponse": "__SPARC_AUTOTUTOR_TARGET__"
+            }
+          }
+        ]
+      },
+      {
+        "clusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+        "stims": [
+          {
+            "clusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+            "text": "The confidence level describes the long-run proportion of constructed intervals that contain the true population mean.",
+            "response": {
+              "correctResponse": "__SPARC_AUTOTUTOR_TARGET__"
+            }
+          }
+        ]
+      },
+      {
+        "clusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+        "stims": [
+          {
+            "clusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+            "text": "A computed confidence interval either contains the fixed true population mean or it does not.",
+            "response": {
+              "correctResponse": "__SPARC_AUTOTUTOR_TARGET__"
+            }
+          }
+        ]
+      }
+    ],
+    "sparcPages": [
+      {
+        "pageId": "sparc-session-confidence-interval",
+        "display": {
+          "type": "sparc",
+          "schema": "tutorscript-sparc/2.0",
+          "unitType": "sparc-autotutor-dialogue",
+          "layout": {
+            "layoutMode": "document",
+            "scrollAxis": "vertical",
+            "visualPreset": "practice-panel",
+            "density": "comfortable"
+          },
+          "nodes": [
+            {
+              "id": "dialogue-thread",
+              "nodeType": "group",
+              "groupType": "dialogue-thread",
+              "children": [
+                {
+                  "id": "opening-tutor-message",
+                  "nodeType": "atomic",
+                  "atomType": "dialogue-utterance",
+                  "speaker": "tutor",
+                  "value": "Saved synthetic math rendering check",
+                  "clusterIndices": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "id": "production-saved-math-example",
+                  "nodeType": "atomic",
+                  "atomType": "dialogue-utterance",
+                  "speaker": "tutor",
+                  "value": "Saved synthetic equation-format acceptance example. These are authored test equations, not model-generated claims.\n\nThe matching state component is \\((g\\odot h)_i=g_i h_i\\).\n\nInline examples: \\(a^2+b^2=c^2\\), \\(\\frac{x}{y}\\), \\(\\sqrt{n}\\), \\(\\sum_{i=1}^{n}x_i\\), \\(\\alpha+\\beta\\), \\(\\bar{x}\\pm z\\frac{\\sigma}{\\sqrt{n}}\\), \\(P(A\\mid B)\\), \\(e^{i\\pi}+1=0\\).\n\nDisplay example:\n\\[\\int_0^1 x^2\\,dx=\\frac{1}{3}\\]"
+                }
+              ]
+            },
+            {
+              "id": "learner-response-input",
+              "nodeType": "atomic",
+              "atomType": "text-input",
+              "label": "Response"
+            },
+            {
+              "id": "learner-response-submit",
+              "nodeType": "atomic",
+              "atomType": "button",
+              "label": "Submit",
+              "value": "submit"
+            }
+          ],
+          "clusterTargets": [
+            {
+              "clusterIndex": 0,
+              "clusterKC": "autotutor.stats-confidence-interval-001.kc.e1"
+            },
+            {
+              "clusterIndex": 1,
+              "clusterKC": "autotutor.stats-confidence-interval-001.kc.e2"
+            },
+            {
+              "clusterIndex": 2,
+              "clusterKC": "autotutor.stats-confidence-interval-001.kc.e3"
+            }
+          ],
+          "workingMemoryFacts": [
+            {
+              "factType": "dialogue.source",
+              "slots": {
+                "sourceKind": "autotutor-sparc-package",
+                "sourceScriptId": "stats_confidence_interval_001",
+                "topic": "Confidence intervals",
+                "sourceLessonName": "AutoTutor Confidence Interval",
+                "sourceUnitName": "Confidence Interval AutoTutor"
+              }
+            },
+            {
+              "factType": "dialogue.thresholds",
+              "slots": {
+                "lowCoverageMax": 0.33,
+                "mediumCoverageMax": 0.67,
+                "highCoverageMin": 0.67,
+                "coverageThreshold": 0.8,
+                "misconceptionThreshold": 0.2
+              }
+            },
+            {
+              "factType": "controller.targetSelectionPolicy",
+              "slots": {
+                "policy": "kc-graph-priority",
+                "coverageThreshold": 0.8,
+                "frontierWeight": 0.5,
+                "coherenceWeight": 0.3,
+                "centralityWeight": 0.2
+              }
+            },
+            {
+              "factType": "dialogue.graduation",
+              "slots": {
+                "requiredTargetCount": 3,
+                "maxActiveMisconceptions": 0,
+                "maxTurns": 25
+              }
+            },
+            {
+              "factType": "kcGraph.node",
+              "slots": {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "description": "Repeated-sampling interpretation assumes random samples and the same interval-construction method across repetitions.",
+                "centrality": 0.735717
+              }
+            },
+            {
+              "factType": "kcGraph.node",
+              "slots": {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "description": "The confidence level describes the long-run proportion of constructed intervals that contain the true population mean.",
+                "centrality": 0.778622
+              }
+            },
+            {
+              "factType": "kcGraph.node",
+              "slots": {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "description": "A computed confidence interval either contains the fixed true population mean or it does not.",
+                "centrality": 0.787428
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "strength": 0.726911,
+                "relation": "related"
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "strength": 0.744522,
+                "relation": "related"
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "strength": 0.726911,
+                "relation": "related"
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "strength": 0.830333,
+                "relation": "related"
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "strength": 0.744522,
+                "relation": "related"
+              }
+            },
+            {
+              "factType": "kcGraph.relationship",
+              "slots": {
+                "sourceClusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "targetClusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "strength": 0.830333,
+                "relation": "related"
+              }
+            }
+          ],
+          "instructionalController": {
+            "adapterId": "sparc-autotutor-v1",
+            "policyId": "progressive-scaffolding-v1",
+            "policyVersion": 1,
+            "parameters": {
+              "minimumProgress": 0.3,
+              "progressResponse": "deescalate",
+              "nonAddressingResponse": "hold"
+            }
+          },
+          "autoTutorTargets": {
+            "expectations": [
+              {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e1",
+                "text": "Repeated-sampling interpretation assumes random samples and the same interval-construction method across repetitions."
+              },
+              {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e2",
+                "text": "The confidence level describes the long-run proportion of constructed intervals that contain the true population mean."
+              },
+              {
+                "clusterKC": "autotutor.stats-confidence-interval-001.kc.e3",
+                "text": "A computed confidence interval either contains the fixed true population mean or it does not."
+              }
+            ],
+            "misconceptions": [
+              {
+                "id": "M1",
+                "text": "There is a 95% probability that the true mean lies inside this specific interval."
+              },
+              {
+                "id": "M2",
+                "text": "The interval means 95% of individual observations fall between 42 and 50."
+              },
+              {
+                "id": "M3",
+                "text": "The interval means 95% of sample means, future sample means, or future confidence intervals will fall between 42 and 50."
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
