@@ -91,3 +91,7 @@ The first replacement request was rejected with HTTP 403 before generation and i
 ## KC progression
 
 Both units set `sparcsession.startingKC` to `dynamic.biology-species-speciation-hlw4e-ch21-002.kc.s06` (DNA barcode identification). Upload generates an exact maximum-weight Hamiltonian path with this fixed starting endpoint from the full embedding-derived graph. Practice selects the first KC in that saved path below the existing coverage criterion, skipping incidentally mastered KCs. Misconception repair and instructional move selection are unchanged. Paths are server-generated and are not authored in these files.
+
+## Optional learner tools variant
+
+SPARC Species and Speciation (agent selected with tool) is a separate local-testing variant of the agent-selected lesson. Its TDF sets the unit boolean sparcTools to true and reuses the unchanged agent stimulus file. The original variants remain tools-disabled when that field is omitted. Upload ZIP: SPARC_Species_and_Speciation_agent_with_tool.zip at the config repository root. The variant omits the original tdfId so upload creates its own lesson identity.
