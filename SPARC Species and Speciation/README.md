@@ -95,3 +95,5 @@ Both units set `sparcsession.startingKC` to `dynamic.biology-species-speciation-
 ## Optional learner tools variant
 
 SPARC Species and Speciation (agent selected with tool) is a separate local-testing variant of the agent-selected lesson. Its TDF sets the unit boolean sparcTools to true and reuses the unchanged agent stimulus file. The original variants remain tools-disabled when that field is omitted. Upload ZIP: SPARC_Species_and_Speciation_agent_with_tool.zip at the config repository root. The variant omits the original tdfId so upload creates its own lesson identity.
+
+The existing student-assisted variant now enables both systems: sparcsession.learningPreview remains true for the student-selection preview widget, and the unit-level sparcTools is true for the calculator and dictionary. Its title, identity, selection settings and stimulus file are unchanged. The updated SPARC_Species_and_Speciation_student_assisted.zip and the agent-with-tool ZIP are tracked upload packages at the repository root. These package changes do not deploy application code or update already uploaded lessons.
