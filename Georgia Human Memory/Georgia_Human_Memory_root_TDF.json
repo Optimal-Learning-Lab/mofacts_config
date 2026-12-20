@@ -1,0 +1,20 @@
+{
+  "tutor": {
+    "setspec": {
+      "lessonname": "Georgia Human Memory",
+      "stimulusfile": "Georgia_Human_Memory_stims.json",
+      "userselect": true,
+      "loadbalancing": "not-max",
+      "countcompletion": "beginning",
+      "condition": [
+        "Georgia_Human_Memory_blocked-pre_TDF.json",
+        "Georgia_Human_Memory_blocked-post_TDF.json",
+        "Georgia_Human_Memory_interspersed-pre_TDF.json",
+        "Georgia_Human_Memory_interspersed-post_TDF.json"
+      ]
+    },
+    "deliverySettings": {
+      "experimentLoginText": "Prolific ID"
+    }
+  }
+}
