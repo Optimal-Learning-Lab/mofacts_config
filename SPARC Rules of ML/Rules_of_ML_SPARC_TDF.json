@@ -1,0 +1,70 @@
+{
+  "tutor": {
+    "setspec": {
+      "lessonname": "Rules of Machine Learning (SPARC)",
+      "contentLanguage": "en",
+      "stimulusfile": "Rules_of_ML_SPARC_stims.json",
+      "userselect": false
+    },
+    "unit": [
+      {
+        "unitname": "Introduction",
+        "unitinstructions": "<p>Work through six discussions about designing, deploying, and improving a search system. Use the evidence in each case to choose an action and explain your reasoning when asked.</p><p>This activity assumes you know what features, labels, and held-out data are.</p><p>Adapted from Martin Zinkevich’s <a href=\"https://developers.google.com/machine-learning/guides/rules-of-ml\">Rules of Machine Learning</a>, Google for Developers. The cases and questions are original. Source text licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>.</p>"
+      },
+      {
+        "unitname": "Starting an ML project",
+        "sparcsession": {
+          "pageId": "rules-of-ml-getting-started",
+          "clusterlist": "0-5",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.baseline"
+        }
+      },
+      {
+        "unitname": "Operating the first pipeline",
+        "sparcsession": {
+          "pageId": "rules-of-ml-first-release",
+          "clusterlist": "6-12",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.freshness"
+        }
+      },
+      {
+        "unitname": "Choosing and maintaining features",
+        "sparcsession": {
+          "pageId": "rules-of-ml-features",
+          "clusterlist": "13-18",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.iteration"
+        }
+      },
+      {
+        "unitname": "Evaluating ranking changes",
+        "sparcsession": {
+          "pageId": "rules-of-ml-evaluation",
+          "clusterlist": "19-24",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.representative-users"
+        }
+      },
+      {
+        "unitname": "Diagnosing training-serving skew",
+        "sparcsession": {
+          "pageId": "rules-of-ml-skew",
+          "clusterlist": "25-33",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.served-feature-logging"
+        }
+      },
+      {
+        "unitname": "Improving a mature system",
+        "sparcsession": {
+          "pageId": "rules-of-ml-plateaus",
+          "clusterlist": "34-39",
+          "unitMode": "distance",
+          "startingKC": "rules-of-ml.objective-alignment"
+        }
+      }
+    ]
+  }
+}
